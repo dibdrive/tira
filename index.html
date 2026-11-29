@@ -1343,26 +1343,27 @@ var NET_CACHE=null;
 function renderNet(){const b=document.getElementById("netBar");if(b)b.hidden=!(navigator.onLine===false&&NET_CACHE!==false)}
 window.addEventListener("online",renderNet);window.addEventListener("offline",renderNet);
 if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
-// ===== Live league table from the Israel Football Association (teams whose table link is on football.org.il) =====
-const IFA_LEAGUE=(()=>{const m=TD&&TD.table&&/football\.org\.il.*league_id=(\d+)/.exec(TD.table);return m?m[1]:null})();
+// ===== Live league table inside the app: from the Israel Football Association (football.org.il) or from ONE (vole.one.co.il), via the push worker =====
+const LT=(()=>{const u=(TD&&TD.table)||"https://vole.one.co.il/league/1256";let m=/football\.org\.il.*league_id=(\d+)/.exec(u);if(m)return {q:"ifa="+m[1],src:"ifa",key:"ifa"+m[1]};m=/vole\.one\.co\.il\/league\/(\d+)/.exec(u);if(m)return {q:"vole="+m[1],src:"vole",key:"vole"+m[1]};return null})();
+const IFA_LEAGUE=LT&&LT.key;
 function ltableHtml(d){
   const ar=LANG==="ar",H=ar?["#","الفريق","لعب","ف","ت","خ","أهداف","نقاط"]:["#","קבוצה","מש׳","נצ׳","ת׳","הפ׳","שערים","נק׳"];
   const clean=n=>String(n).replace(/\s*"צו פיוס"\s*/g,"").replace(/^מועדון כדורגל צעירי טירה$/,t("team"));
   const when=d.at?new Date(d.at).toLocaleTimeString(ar?"ar":"he-IL",{hour:"2-digit",minute:"2-digit"}):"";
-  return `<h3>${ar?"📊 جدول الدوري":"📊 טבלת הליגה"}<small>${ar?"من موقع الاتحاد":"מאתר ההתאחדות"}${when?" · "+when:""}</small></h3><table><thead><tr>${H.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${d.rows.map(r=>`<tr class="${r.tid===(TD&&TD.ifa)?"me":""}"><td>${r.pos}</td><td class="tn">${esc(clean(r.team))}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td dir="ltr">${r.gf}:${r.ga}</td><td class="pts">${r.pts}</td></tr>`).join("")}</tbody></table>`;
+  return `<h3>${ar?"📊 جدول الدوري":"📊 טבלת הליגה"}<small>${LT&&LT.src==="vole"?(ar?"من موقع ONE":"מאתר ONE"):(ar?"من موقع الاتحاد":"מאתר ההתאחדות")}${when?" · "+when:""}</small></h3><table><thead><tr>${H.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${d.rows.map(r=>`<tr class="${(r.tid&&r.tid===(TD&&TD.ifa))||/צעירי\s*טירה/.test(r.team)?"me":""}"><td>${r.pos}</td><td class="tn">${esc(clean(r.team))}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td dir="ltr">${r.gf}:${r.ga}</td><td class="pts">${r.pts}</td></tr>`).join("")}</tbody></table>`;
 }
 async function loadLeagueTable(){
   const box=document.getElementById("ltable");if(!box||!IFA_LEAGUE)return;
-  const KEY="tira-ltable-"+IFA_LEAGUE;
+  const KEY="tira-ltable-"+LT.key;
   try{const c=JSON.parse(localStorage.getItem(KEY)||"null");if(c&&c.rows){box.innerHTML=ltableHtml(c);box.hidden=false}}catch(e){}
-  for(const u of ["https://push.dibdrive.com/table?ifa=","https://tira-push.dib-arkan.workers.dev/table?ifa="]){
-    try{const r=await fetch(u+IFA_LEAGUE);if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
+  for(const u of ["https://push.dibdrive.com/table?","https://tira-push.dib-arkan.workers.dev/table?"]){
+    try{const r=await fetch(u+LT.q);if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
       box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){}
   }
 }
 loadLeagueTable();
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")loadLeagueTable()});
-function renderExtras(){if(IFA_LEAGUE){try{const c=JSON.parse(localStorage.getItem("tira-ltable-"+IFA_LEAGUE)||"null"),b=document.getElementById("ltable");if(c&&c.rows&&b){b.innerHTML=ltableHtml(c);b.hidden=false}}catch(e){}}renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
+function renderExtras(){if(IFA_LEAGUE){try{const c=JSON.parse(localStorage.getItem("tira-ltable-"+LT.key)||"null"),b=document.getElementById("ltable");if(c&&c.rows&&b){b.innerHTML=ltableHtml(c);b.hidden=false}}catch(e){}}renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
 
 // ===== History vs opponent =====
 const normO=s=>(s||"").replace(/[״"'׳\-–.]/g,"").replace(/\s+/g," ").trim();
