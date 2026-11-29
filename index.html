@@ -238,6 +238,15 @@ dialog#pdlg::backdrop{background:rgba(10,15,30,.55)}
 .h2h .slabel{margin:0}
 .h2i{display:inline-flex;align-items:center;gap:6px;background:var(--chalk);border-radius:99px;padding:3px 10px;font-size:13px}
 .h2d{color:var(--muted);font-weight:600}
+.ltable{margin-top:14px;background:var(--card,#fff);border:1px solid var(--line,#dfe3ee);border-radius:14px;overflow:hidden}
+.ltable h3{margin:0;padding:10px 12px;font-size:15px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ltable h3 small{font-weight:400;font-size:11px;opacity:.65}
+.ltable table{width:100%;border-collapse:collapse;font-size:13px}
+.ltable th{font-weight:600;font-size:11px;opacity:.7;padding:6px 4px;border-bottom:1px solid var(--line,#dfe3ee)}
+.ltable td{padding:7px 4px;text-align:center;border-bottom:1px solid var(--line,#eef0f5);font-variant-numeric:tabular-nums}
+.ltable td.tn{text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.ltable tr.me td{background:#e8edfb;font-weight:700}
+.ltable td.pts{font-weight:700}
 .calall{margin-top:12px;margin-inline-end:6px;text-decoration:none;display:inline-flex}
 .installbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 4px}
 .installbar[hidden]{display:none}
@@ -372,6 +381,7 @@ html.nonums .pl .no,html.nonums .pchip b,html.nonums .pnb,html.nonums .pno{displ
     <div class="games" id="games"></div>
     <button class="btn sm calall" id="icsAll" type="button" data-t="icsAll">📅 כל משחקי העונה ליומן</button>
     <a class="btn sm calall" href="https://vole.one.co.il/league/1256" target="_blank" rel="noopener" data-t="tableBtn">📊 טבלת הליגה</a>
+    <div class="ltable" id="ltable" hidden></div>
   </section>
 
   <section>
@@ -1333,7 +1343,26 @@ var NET_CACHE=null;
 function renderNet(){const b=document.getElementById("netBar");if(b)b.hidden=!(navigator.onLine===false&&NET_CACHE!==false)}
 window.addEventListener("online",renderNet);window.addEventListener("offline",renderNet);
 if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
-function renderExtras(){renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
+// ===== Live league table from the Israel Football Association (teams whose table link is on football.org.il) =====
+const IFA_LEAGUE=(()=>{const m=TD&&TD.table&&/football\.org\.il.*league_id=(\d+)/.exec(TD.table);return m?m[1]:null})();
+function ltableHtml(d){
+  const ar=LANG==="ar",H=ar?["#","الفريق","لعب","ف","ت","خ","أهداف","نقاط"]:["#","קבוצה","מש׳","נצ׳","ת׳","הפ׳","שערים","נק׳"];
+  const clean=n=>String(n).replace(/\s*"צו פיוס"\s*/g,"").replace(/^מועדון כדורגל צעירי טירה$/,t("team"));
+  const when=d.at?new Date(d.at).toLocaleTimeString(ar?"ar":"he-IL",{hour:"2-digit",minute:"2-digit"}):"";
+  return `<h3>${ar?"📊 جدول الدوري":"📊 טבלת הליגה"}<small>${ar?"من موقع الاتحاد":"מאתר ההתאחדות"}${when?" · "+when:""}</small></h3><table><thead><tr>${H.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${d.rows.map(r=>`<tr class="${r.tid===(TD&&TD.ifa)?"me":""}"><td>${r.pos}</td><td class="tn">${esc(clean(r.team))}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td dir="ltr">${r.gf}:${r.ga}</td><td class="pts">${r.pts}</td></tr>`).join("")}</tbody></table>`;
+}
+async function loadLeagueTable(){
+  const box=document.getElementById("ltable");if(!box||!IFA_LEAGUE)return;
+  const KEY="tira-ltable-"+IFA_LEAGUE;
+  try{const c=JSON.parse(localStorage.getItem(KEY)||"null");if(c&&c.rows){box.innerHTML=ltableHtml(c);box.hidden=false}}catch(e){}
+  for(const u of ["https://push.dibdrive.com/table?ifa=","https://tira-push.dib-arkan.workers.dev/table?ifa="]){
+    try{const r=await fetch(u+IFA_LEAGUE);if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
+      box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){}
+  }
+}
+loadLeagueTable();
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")loadLeagueTable()});
+function renderExtras(){if(IFA_LEAGUE){try{const c=JSON.parse(localStorage.getItem("tira-ltable-"+IFA_LEAGUE)||"null"),b=document.getElementById("ltable");if(c&&c.rows&&b){b.innerHTML=ltableHtml(c);b.hidden=false}}catch(e){}}renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
 
 // ===== History vs opponent =====
 const normO=s=>(s||"").replace(/[״"'׳\-–.]/g,"").replace(/\s+/g," ").trim();
