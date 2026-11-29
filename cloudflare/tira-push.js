@@ -52,6 +52,25 @@ async function ifaTable(league, season, ctx) {
   return res;
 }
 
+// League table from vole.one.co.il (ONE), same shape as ifaTable, cached for 15 minutes.
+// GET /table?vole=<league_id>
+async function voleTable(league, ctx) {
+  const cache = caches.default, key = new Request("https://push.dibdrive.com/table?vole=" + league);
+  const hit = await cache.match(key); if (hit) return hit;
+  let j;
+  try {
+    const r = await fetch("https://vole.one.co.il/api/leagues/standings?league_id=" + league, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "application/json" } });
+    if (!r.ok) return json({ error: "vole " + r.status }, 502);
+    j = await r.json();
+  } catch (e) { return json({ error: "vole fetch" }, 502); }
+  const teams = ((j.standings || [])[0] || {}).teams || [];
+  const rows = teams.map((t, i) => { const s = t.stats || {}, g = s.goals || {}; return { pos: i + 1, team: (t.one || {}).name || "", tid: 0, p: s.games || 0, w: s.wins || 0, d: s.draws || 0, l: s.losses || 0, gf: g.for || 0, ga: g.against || 0, pts: s.points || 0 }; }).filter(r => r.team);
+  if (!rows.length) return json({ error: "no rows" }, 502);
+  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+  if (ctx) ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
 async function isFbAdmin(tok) {
   const h = await sha(tok), now = Date.now();
   if ((okTokens.get(h) || 0) > now) return true;
@@ -211,6 +230,7 @@ export default {
     if (req.method === "GET") {
       const tq = new URL(req.url).searchParams;
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
+      if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
       if (dry === "game" || dry === "training" || /^\d{2}:\d{2}$/.test(dry || "")) { const n = ilAt(Date.now()); const tick = dry === "game" ? "07:00" : dry === "training" ? "*" : q15(dry); return json({ dry, today: n.date, now: n.tick, tick, msgs: await reminderMsgs(tick, n.date) }); }
       return json({ ok: true, service: "tira-push" });
