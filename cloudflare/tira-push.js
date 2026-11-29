@@ -26,6 +26,32 @@ async function sha(s) { return b64u(await crypto.subtle.digest("SHA-256", new Te
 
 // Site admins who sign in with Google send their Firebase ID token. The token counts as admin
 // only if Firestore lets it write the probe doc, so the Firestore rules are the one list of admins.
+// League table from the Israel Football Association site (football.org.il), cached for 15 minutes.
+// GET /table?ifa=<league_id>[&s=<season_id>] -> {rows:[{pos,team,tid,p,w,d,l,gf,ga,pts}], at}
+async function ifaTable(league, season, ctx) {
+  const cache = caches.default, key = new Request("https://push.dibdrive.com/table?ifa=" + league + "&s=" + season);
+  const hit = await cache.match(key); if (hit) return hit;
+  const src = "https://www.football.org.il/Components.asmx/LeagueTable?league_id=" + league + "&season_id=" + season + "&box=40&componentTitle=x&round_id=-1";
+  let html;
+  try {
+    const r = await fetch(src, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/xml,text/html" } });
+    if (!r.ok) return json({ error: "ifa " + r.status }, 502);
+    html = (await r.text()).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+  } catch (e) { return json({ error: "ifa fetch" }, 502); }
+  const rows = [];
+  for (const part of html.split("table_row link_url").slice(1)) {
+    const tid = +((part.match(/team_id=(\d+)/) || [])[1] || 0);
+    const f = {}; for (const m of part.matchAll(/sr-only'>([^<]+)<\/span>([^<]*)</g)) f[m[1].trim()] = m[2].trim();
+    if (!f["קבוצה"]) continue;
+    const g = (f["שערים"] || "0-0").split("-").map(Number);
+    rows.push({ pos: +f["מיקום"] || rows.length + 1, team: f["קבוצה"], tid, p: +f["משחקים"] || 0, w: +f["ניצחונות"] || 0, d: +f["תיקו"] || 0, l: +f["הפסדים"] || 0, gf: g[1] || 0, ga: g[0] || 0, pts: +f["נקודות"] || 0 });
+  }
+  if (!rows.length) return json({ error: "no rows" }, 502);
+  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+  if (ctx) ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+
 async function isFbAdmin(tok) {
   const h = await sha(tok), now = Date.now();
   if ((okTokens.get(h) || 0) > now) return true;
@@ -180,9 +206,11 @@ function teamReminder(tick, today, id, team, res) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method === "GET") {
+      const tq = new URL(req.url).searchParams;
+      if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
       const dry = new URL(req.url).searchParams.get("dry");
       if (dry === "game" || dry === "training" || /^\d{2}:\d{2}$/.test(dry || "")) { const n = ilAt(Date.now()); const tick = dry === "game" ? "07:00" : dry === "training" ? "*" : q15(dry); return json({ dry, today: n.date, now: n.tick, tick, msgs: await reminderMsgs(tick, n.date) }); }
       return json({ ok: true, service: "tira-push" });
