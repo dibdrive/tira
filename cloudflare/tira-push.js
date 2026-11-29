@@ -1,6 +1,6 @@
 // tira-push: Cloudflare Worker for מ.כ. צעירי טירה push notifications (backup copy of the deployed code)
 // Dashboard: Workers & Pages > tira-push. URL: https://tira-push.dib-arkan.workers.dev/
-// - POST /  (Authorization: Bearer <GitHub token of the admin "dibdrive">) body {cat, snd?, team?, he:{title,body}, ar:{title,body}} -> instant push
+// - POST /  (Authorization: Bearer <GitHub token of "dibdrive", or Firebase ID token of a site admin>) body {cat, snd?, team?, he:{title,body}, ar:{title,body}} -> instant push
 //   team: id from teams.js ("kc", "nc", ...); topics are "<team>_<cat>_<lang>", ילדים ב׳ (kb / no team) keeps "<cat>_<lang>"
 // - Cron "*/15 * * * *": every quarter hour (Israel time) it sends what is due:
 //     07:00 = "game today" reminder;
@@ -24,7 +24,20 @@ const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\
 const b64uStr = s => b64u(new TextEncoder().encode(s));
 async function sha(s) { return b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))); }
 
+// Site admins who sign in with Google send their Firebase ID token. The token counts as admin
+// only if Firestore lets it write the probe doc, so the Firestore rules are the one list of admins.
+async function isFbAdmin(tok) {
+  const h = await sha(tok), now = Date.now();
+  if ((okTokens.get(h) || 0) > now) return true;
+  const url = "https://firestore.googleapis.com/v1/projects/tira-kids/databases/(default)/documents/photoFull/_pushauth?updateMask.fieldPaths=ts";
+  const r = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ fields: { ts: { integerValue: String(now) } } }) });
+  if (!r.ok) return false;
+  okTokens.set(h, now + 10 * 60 * 1000);
+  return true;
+}
+
 async function isAdmin(tok) {
+  if (/^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tok) && tok.length < 4096) return isFbAdmin(tok);
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(tok)) return false;
   const h = await sha(tok), now = Date.now();
   if ((okTokens.get(h) || 0) > now) return true;
