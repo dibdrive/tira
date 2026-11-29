@@ -164,6 +164,8 @@ section h2{font-family:var(--display);font-weight:400;font-size:20px;margin:0 0 
 .comp.moved{border-color:var(--loss);color:var(--loss)}
 .live{background:var(--surface);border:2px solid var(--pitch);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:12px}
 .live.on{border-color:var(--loss)}
+.lockbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0;padding:10px 12px;border-radius:12px;background:#fff7e6;border:1px solid #f0c36d;color:#6b4a00;font-size:14px}
+.lockbar .btn{margin-inline-start:auto}
 .lhead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .lbadge{font-size:13px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--chalk);color:var(--pitch)}
 .lbadge.on{background:#b23a32;color:#fff}
@@ -697,6 +699,7 @@ function editor(g){
       <button class="x" data-adel="${i}" aria-label="הסר">×</button></div>`).join("")}</div>
     <button class="btn sm" id="addA">+ הוסף מבשל</button>
     ${galSlot(g.key,true)}
+    ${editingOther(results[g.key])?`<p class="status warn">✏️ ${esc(editingOther(results[g.key]).nm||"מנהל אחר")} עורך את המשחק הזה כרגע – שמירה תדרוס את השינויים שלו</p>`:""}
     <div class="actions">
       <button class="btn primary" id="save">שמור</button>
       ${!isLive(results[g.key])?`<button class="btn" id="golive">🔴 שמור ועבור למצב משחק חי</button>`:""}
@@ -712,8 +715,8 @@ function renderAll(){
 
 function gameByKey(k){return allGames().find(g=>g.key===k)}
 function openGame(k){
-  if(openKey===k){openKey=null;draft=null;renderGames();return}
-  openKey=k;const x=results[k]||{},g=gameByKey(k);
+  if(openKey===k){markEditing(k,false);openKey=null;draft=null;renderGames();return}
+  openKey=k;const x=results[k]||{},g=gameByKey(k);markEditing(k,true);
   draft={us:x.us??null,them:x.them??null,scorers:(x.scorers||[]).map(s=>({...s})),assists:(x.assists||[]).map(s=>({...s})),squad:[...(x.squad||[])],captain:x.captain??null,date:iso(g.date),time:g.time||"",home:!!g.home,venue:x.venue||"",locRaw:x.loc||"",stage:x.stage||(g.comp==="cup"?"סיבוב "+g.cr:"")};
   renderGames();
   document.getElementById("g-"+k).scrollIntoView({block:"nearest",behavior:"smooth"});
@@ -749,14 +752,15 @@ const onGameClick=async e=>{
   if(b.dataset.adel!=null){draft.assists.splice(+b.dataset.adel,1);renderGames();return}
   if(b.id==="addA"){draft.assists.push({name:"",n:1});renderGames();const i=document.getElementById("an"+(draft.assists.length-1));i&&i.focus();return}
   if(b.id==="add"){draft.scorers.push({name:"",goals:1});renderGames();const i=document.getElementById("sn"+(draft.scorers.length-1));i&&i.focus();return}
-  if(b.id==="cancel"){openKey=null;draft=null;renderGames();return}
+  if(b.id==="cancel"){markEditing(openKey,false);openKey=null;draft=null;renderGames();return}
   const k=openKey;
   if(b.id==="save"||b.id==="golive"){
     if((draft.us==null)!==(draft.them==null)){const h=document.querySelector(".edit .status");h.textContent="צריך להזין את שתי התוצאות, או להשאיר את שתיהן ריקות";h.classList.add("warn");return}
     const base=results[k]?{...results[k]}:{round:+k.slice(1)};
     const rec={...base,us:draft.us,them:draft.them,squad:[...draft.squad].sort((a,b)=>a-b),captain:draft.captain,date:draft.date,time:draft.time||"",home:!!draft.home,venue:(draft.venue||"").trim(),loc:parseLoc(draft.locRaw)||"",scorers:draft.scorers.filter(s=>s.name.trim()).map(s=>({name:s.name.trim(),goals:s.goals})),assists:draft.assists.filter(s=>s.name.trim()).map(s=>({name:s.name.trim(),n:s.n}))};
     if(rec.comp==="cup")rec.stage=(draft.stage||"").trim();
-    if(b.id==="golive")rec.live={st:"pre"};
+    delete rec.editing;
+    if(b.id==="golive"){rec.live={st:"pre"};if(!lockedByOther(rec))Object.assign(rec,lockPatch())}
     b.disabled=true;b.textContent="שומר…";
     const gl=b.id==="golive";openKey=null;draft=null;await writeDoc(k,rec);renderAll();if(gl)document.getElementById("live").scrollIntoView({behavior:"smooth",block:"start"});return}
   if(b.id==="clear"){openKey=null;draft=null;await removeDoc(k);renderAll();return}
@@ -963,6 +967,7 @@ function timeline(x,g,withDel){
 async function patchGame(k,patch){
   const base=results[k]?{...results[k]}:{round:+k.slice(1)};
   const rec={...base,...patch};
+  if(rec.live&&canEdit&&!lockedByOther(base))Object.assign(rec,lockPatch());
   if(patch.events)Object.assign(rec,derive(patch.events));
   for(const f in rec)if(rec[f]===undefined)delete rec[f];
   await writeDoc(k,rec);renderAll();
@@ -973,6 +978,23 @@ function keepAwake(on){
     if(!on&&wakeLock){wakeLock.release().catch(()=>{});wakeLock=null}
   }catch(e){}
 }
+// ===== Live lock: only one admin controls a live game at a time =====
+const LOCK_MS=180000, EDIT_MS=300000;
+function lockOf(x){const l=x&&x.lock;return l&&l.by&&Date.now()-(l.ts||0)<LOCK_MS?l:null}
+function lockedByOther(x){const l=lockOf(x);return !!(x&&x.live&&l&&l.by!==myEmail())}
+function lockPatch(){return {lock:{by:myEmail(),nm:myName(),ts:Date.now()}}}
+function editingOther(x){const e=x&&x.editing;return e&&e.by&&e.by!==myEmail()&&Date.now()-(e.ts||0)<EDIT_MS?e:null}
+function markEditing(k,on){if(!db||!canEdit||!k||(on&&!results[k]))return;const cur=(results[k]||{}).editing;if(!on&&!(cur&&cur.by===myEmail()))return;
+  db.doc("results/"+DK(k)).set({editing:on?{by:myEmail(),nm:myName(),ts:Date.now()}:null},{merge:true}).catch(()=>{})}
+let lockHeld=null;
+function lockBeat(){
+  if(!db||!canEdit||document.visibilityState!=="visible")return;
+  const g=featuredGame();if(!g)return;const x=results[g.key]||{};
+  if(!isLive(x)||!x.lock||x.lock.by!==myEmail())return;
+  db.doc("results/"+DK(g.key)).set(lockPatch(),{merge:true}).catch(()=>{});
+}
+setInterval(lockBeat,60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")lockBeat()});
 function renderLive(){
   const sec=document.getElementById("live");const g=featuredGame();
   if(!g){sec.hidden=true;sec.innerHTML="";return}
@@ -995,7 +1017,13 @@ function renderLive(){
   const lineup=lc.sq.length?`<div class="slabel">${t("lineupN",lc.sq.length)}</div>${lc.html}`:`<p class="empty">${t("noLineup")}</p>`;
   const extra=`<div class="lextra">${venueLink(g)}${st==="FT"&&outcome(x)?`<button class="btn sm" data-share="${g.key}">${t("share")}</button>`:""}${(!st||st==="pre")&&!outcome(x)?`<button class="btn sm" data-sharenext="${g.key}">${t("shareNext")}</button><button class="btn sm" data-ics="${g.key}">${t("addCal")}</button>`:""}</div>`;
   let ctrl="";
-  if(canEdit){
+  const lkOther=canEdit&&lockedByOther(x);
+  if(lkOther){livePick=null;xPick=null;
+    if(lockHeld===g.key){document.getElementById("sync").textContent=`🔒 השליטה במשחק החי עברה ל${lockOf(x).nm||"מנהל אחר"}`}
+    lockHeld=null;
+    ctrl=`<div class="lockbar">🔒 <b>${esc(lockOf(x).nm||"מנהל אחר")}</b> מנהל את המשחק החי. אתה רואה את העדכונים בזמן אמת.<button class="btn sm" data-lv="take">קח שליטה</button></div>`;
+  }else if(canEdit){
+    lockHeld=x.lock&&x.lock.by===myEmail()&&isLive(x)?g.key:null;
     const B=(id,txt,cls="")=>`<button class="btn ${cls}" data-lv="${id}">${txt}</button>`;
     let bs=[];
     if(!st||st==="pre")bs=[B("kick","▶ שריקת פתיחה","primary"),B("edit","ערוך הרכב ופרטים")].concat(st==="pre"?[B("unlive","בטל מצב חי","ghost")]:[]);
@@ -1033,12 +1061,17 @@ document.getElementById("live").addEventListener("click",async e=>{
     if(xc.dataset.xn!=null)xPick.no=+xc.dataset.xn;if(xc.dataset.xo!=null){xPick.out=+xc.dataset.xo;if(xPick.in===xPick.out)xPick.in=null}if(xc.dataset.xi!=null)xPick.in=+xc.dataset.xi;renderLive();return}
   const pl=e.target.closest("[data-player]");if(pl){openPlayer(+pl.dataset.player);return}
   const xdel=e.target.closest("[data-xdel]");
-  if(xdel){const g0=featuredGame();if(!g0||!canEdit)return;const x0=results[g0.key]||{};
+  if(xdel){const g0=featuredGame();if(!g0||!canEdit)return;const x0=results[g0.key]||{};if(lockedByOther(x0)){renderLive();return}
     if(xdel.dataset.armed!=="1"){xdel.dataset.armed="1";xdel.textContent="מחק?";return}
     await patchGame(g0.key,{xev:(x0.xev||[]).filter(ev=>ev.id!==xdel.dataset.xdel)});return}
   const del=e.target.closest("[data-evdel]");
   const g=featuredGame();if(!g||!canEdit)return;
   const k=g.key,x=results[k]||{},L=x.live||{},now=Date.now();
+  if(e.target.closest('[data-lv="take"]')){
+    if(!confirm(`לקחת את השליטה במשחק החי מ${(lockOf(x)||{}).nm||"המנהל השני"}?`))return;
+    try{await db.doc("results/"+DK(k)).set(lockPatch(),{merge:true});results[k]={...x,...lockPatch()};lockHeld=k}catch(err){writeFailed(err)}
+    renderLive();return}
+  if(lockedByOther(x)){renderLive();return}
   if(del){
     if(del.dataset.armed!=="1"){del.dataset.armed="1";del.textContent="מחק?";return}
     await patchGame(k,{events:(x.events||[]).filter(ev=>ev.id!==del.dataset.evdel)});return}
@@ -1143,11 +1176,15 @@ const cleanTok=v=>String(v||"").replace(/[^A-Za-z0-9_]/g,"");
 const ghToken=()=>{try{return cleanTok(localStorage.getItem(GH_KEY))}catch(e){return ""}};
 function inLang(l,fn){const o=LANG;LANG=l;try{return fn()}finally{LANG=o}}
 async function pushSend(build,cat,snd){
-  const tok=ghToken();if(!tok||!canEdit)return false;
+  if(!canEdit)return false;
+  const gh=ghToken();let tok=gh;
+  if(!tok&&fbUser){try{tok=await fbUser.getIdToken()}catch(e){}}
+  if(!tok){document.getElementById("sync").textContent="ההתראה לא נשלחה (אין הרשאה)";return false}
   const payload={cat:cat||"live",he:inLang("he",build),ar:inLang("ar",build)};if(snd)payload.snd=snd;if(TEAM!=="kb")payload.team=TEAM;
   for(const u of ["https://push.dibdrive.com/","https://tira-push.dib-arkan.workers.dev/"]){
     try{const w=await fetch(u,{method:"POST",headers:{Authorization:"Bearer "+tok,"Content-Type":"application/json"},body:JSON.stringify(payload)});
       if(w.ok||w.status===502){document.getElementById("sync").textContent="🔔 ההתראה נשלחה ⚡";return true}}catch(e){}}
+  if(!gh){document.getElementById("sync").textContent="ההתראה לא נשלחה (אין חיבור לשרת ההתראות)";return false}
   try{const r=await fetch("https://api.github.com/repos/dibdrive/tira/actions/workflows/notify.yml/dispatches",{method:"POST",headers:{Authorization:"Bearer "+tok,Accept:"application/vnd.github+json"},body:JSON.stringify({ref:"main",inputs:{payload:JSON.stringify(payload)}})});
     if(!r.ok){if(r.status===401){try{localStorage.removeItem(GH_KEY)}catch(_){}renderAuth();alert("הטוקן של GitHub שגוי או פג תוקף. לחץ על 🔔 התראות והדבק אותו שוב.")}document.getElementById("sync").textContent="ההתראה לא נשלחה ("+r.status+")";return false}document.getElementById("sync").textContent="🔔 ההתראה נשלחה ✓";return true}
   catch(e){document.getElementById("sync").textContent="ההתראה לא נשלחה ("+(e&&e.message||"רשת")+")";return false}
@@ -1170,6 +1207,7 @@ function liveNotify(kind,k,ev){
 }
 document.getElementById("auth").addEventListener("click",e=>{
   if(!e.target.closest("#pushCfg"))return;
+  if(!isOwner()){document.getElementById("sync").textContent="שולח התראת בדיקה…";liveNotify("test",(featuredGame()||allGames()[0]).key);return}
   const cur=ghToken();
   const v=prompt(cur?"התראות מוגדרות ✓\nאפשר להדביק טוקן חדש, או להשאיר ריק כדי לשלוח בדיקה:":"הדבק את טוקן ה-GitHub (מתחיל ב-github_pat_):","");
   if(v===null)return;
@@ -1405,9 +1443,21 @@ document.addEventListener("change",e=>{const inp=e.target.closest&&e.target.clos
 const OWNER_EMAIL = "dib.arkan@gmail.com";
 const firebaseConfig = { apiKey:"AIzaSyCdS8w1u59iP25i42sM7KB_MX48gF-3szw", authDomain:"tira-kids.firebaseapp.com", projectId:"tira-kids", storageBucket:"tira-kids.firebasestorage.app", messagingSenderId:"319456168508", appId:"1:319456168508:web:dfdaf008bc7945938e5139" };
 let fbUser=null;
+// Who may edit is decided only by the Firestore rules: a signed-in user who can write the probe doc is an admin.
+function adminCache(u){try{return localStorage.getItem("tira-admin")===u.uid}catch(e){return false}}
+async function probeAdmin(u){
+  let ok=false;
+  try{await db.doc("photoFull/_pushauth").set({ts:Date.now()},{merge:true});ok=true}catch(e){if(e&&e.code==="unavailable")return}
+  try{ok?localStorage.setItem("tira-admin",u.uid):localStorage.removeItem("tira-admin")}catch(e){}
+  if(fbUser!==u)return;
+  canEdit=ok;setSync(ok?"editMode":"notAllowed");renderAll();
+}
+function myEmail(){return ((typeof fbUser!=="undefined"&&fbUser&&fbUser.email)||"").toLowerCase()}
+function isOwner(){return myEmail()===OWNER_EMAIL}
+function myName(){return ((fbUser&&fbUser.displayName)||myEmail().split("@")[0]||"").split(" ")[0]}
 function renderAuth(){
   const el=document.getElementById("auth");
-  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()?" ✓":""}</button>`:""}`}
+  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()||!isOwner()?" ✓":""}</button>`:""}`}
   else el.innerHTML=`<button class="lnk" id="login">${t("login")}</button>`;
 }
 document.getElementById("auth").addEventListener("click",async e=>{
@@ -1422,7 +1472,8 @@ try{
   db=firebase.firestore();
   try{db.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch(e){}
   firebase.auth().onAuthStateChanged(u=>{
-    fbUser=u;canEdit=!!(u&&u.email&&u.email.toLowerCase()===OWNER_EMAIL);
+    fbUser=u;canEdit=!!(u&&u.email&&(u.email.toLowerCase()===OWNER_EMAIL||adminCache(u)));
+    if(u&&!isOwner())probeAdmin(u);
     setSync(canEdit?"editMode":u?"notAllowed":"");
     renderAll();
   });
