@@ -1162,9 +1162,11 @@ const CP=NATIVE?(window.Capacitor.Plugins||{}):{};
 if(NATIVE)document.documentElement.classList.add("native");
 // In the app WebView, target=_blank and window.open do nothing and intent:// fails; a top-level navigation to an external
 // https link is handed by Capacitor to the OS, which opens Waze / Calendar / the browser.
-if(NATIVE){const ext=u=>{try{const x=new URL(u,location.href);return /^https?:$/.test(x.protocol)&&x.host!==location.host}catch(_){return false}};
-  document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a||!ext(a.href))return;e.preventDefault();e.stopImmediatePropagation();location.href=a.href},true);
-  const wo=window.open.bind(window);window.open=(u,...r)=>{if(u&&ext(u)){location.href=new URL(u,location.href).href;return null}return wo(u,...r)}}
+// A link to dibdrive.com outside /tira/ (the sponsor card) would open inside the app with no way back: send it to www.dibdrive.com,
+// a host the app does not own, so the OS opens it in the browser (www redirects to dibdrive.com).
+if(NATIVE){const ext=u=>{try{const x=new URL(u,location.href);if(!/^https?:$/.test(x.protocol))return null;if(x.host!==location.host)return x.href;if(!x.pathname.startsWith("/tira/")){x.host="www."+x.host;return x.href}return null}catch(_){return null}};
+  document.addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");const h=a&&ext(a.href);if(!h)return;e.preventDefault();e.stopImmediatePropagation();location.href=h},true);
+  const wo=window.open.bind(window);window.open=(u,...r)=>{const h=u&&ext(u);if(h){location.href=h;return null}return wo(u,...r)}}
 var PUSH_ST=null,pushBusy=false,pushAgain=false;
 /* push topics: ילדים ב׳ keeps "<cat>_<lang>", other teams "<team>_<cat>_<lang>"; a phone can follow several teams */
 const topicOf=(tm,c,l)=>(tm==="kb"?"":tm+"_")+c+"_"+l;
