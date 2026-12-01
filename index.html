@@ -1529,7 +1529,7 @@ function isOwner(){return myEmail()===OWNER_EMAIL}
 function myName(){return ((fbUser&&fbUser.displayName)||myEmail().split("@")[0]||"").split(" ")[0]}
 function renderAuth(){
   const el=document.getElementById("auth");
-  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit&&!coachTeam?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()||!isOwner()?" ✓":""}</button>`:""}`}
+  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()||!isOwner()?" ✓":""}</button>`:""}`}
   else el.innerHTML=`<button class="lnk" id="login">${t("login")}</button>`;
 }
 document.getElementById("auth").addEventListener("click",async e=>{
