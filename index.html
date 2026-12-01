@@ -471,7 +471,7 @@ he:{team:"מ.כ. צעירי טירה",eyebrow:"ליגת ילדים ב׳ שרון
  unknownScorer:"מבקיע לא ידוע",getApp:"📲 להורדת האפליקציה:",xi:"הרכב פותח",subsIn:"נכנסו מהספסל",yc:"כרטיס צהוב",rc:"כרטיס אדום",subT:"חילוף",pYellow:"צהובים",pRed:"אדומים",goalFor:o=>`גול ל${o}`,noGoals:"עוד אין שערים במשחק.",
  share:"📤 שתף תוצאה",shareNext:"📤 שתף משחק",cheer:"כולם מוזמנים לעודד! 💙",sharing:"מכין תמונה…",
  waze:"ניווט בוויז",wazeTown:tw=>`ניווט ל${tw}`,venue:"מגרש",
- login:"כניסת מנהל",logout:"יציאה",editMode:"מצב עריכה ✓",coachMode:"מצב מאמן ✓ · אימונים והודעות של הקבוצה",notAllowed:"החשבון הזה לא מורשה לערוך",loading:"טוען…",offline:"אין חיבור לשרת. מציג נתונים שמורים",
+ login:"כניסת מנהל",logout:"יציאה",editMode:"מצב עריכה ✓",coachMode:"מצב מאמן ✓ · ניהול הקבוצה",notAllowed:"החשבון הזה לא מורשה לערוך",loading:"טוען…",offline:"אין חיבור לשרת. מציג נתונים שמורים",
  pGames:"משחקים בסגל",pGoals:"שערים",pCapt:"קפטן",pList:"המשחקים שלו",pNone:"עוד לא נרשמו משחקים לשחקן הזה.",close:"סגור",
  cardFT:"סיום",cardFor:"גולים",lang:"عربي"},
 ar:{team:"شباب الطيرة",eyebrow:"دوري الأولاد ب׳ الشارون 2 · كأس الأولاد ب׳ · موسم 2026/27",
@@ -491,7 +491,7 @@ ar:{team:"شباب الطيرة",eyebrow:"دوري الأولاد ب׳ الشا�
  unknownScorer:"هدّاف غير معروف",getApp:"📲 لتحميل التطبيق:",xi:"التشكيلة الأساسية",subsIn:"دخلوا من الدكة",yc:"بطاقة صفراء",rc:"بطاقة حمراء",subT:"تبديل",pYellow:"صفراء",pRed:"حمراء",goalFor:o=>`هدف لـ${o}`,noGoals:"لا أهداف بعد.",
  share:"📤 مشاركة النتيجة",shareNext:"📤 مشاركة المباراة",cheer:"الجميع مدعوون للتشجيع! 💙",sharing:"جاري تحضير الصورة…",
  waze:"اتجاهات Waze",wazeTown:tw=>`اتجاهات إلى ${tw}`,venue:"الملعب",
- login:"دخول المسؤول",logout:"خروج",editMode:"وضع التعديل ✓",coachMode:"وضع المدرّب ✓ · تدريبات ورسائل الفريق",notAllowed:"هذا الحساب غير مخوّل بالتعديل",loading:"جاري التحميل…",offline:"لا اتصال بالخادم. تظهر بيانات محفوظة",
+ login:"دخول المسؤول",logout:"خروج",editMode:"وضع التعديل ✓",coachMode:"وضع المدرّب ✓ · إدارة الفريق",notAllowed:"هذا الحساب غير مخوّل بالتعديل",loading:"جاري التحميل…",offline:"لا اتصال بالخادم. تظهر بيانات محفوظة",
  pGames:"مباريات بالتشكيلة",pGoals:"أهداف",pCapt:"كابتن",pList:"مبارياته",pNone:"لم تُسجّل مباريات لهذا اللاعب بعد.",close:"إغلاق",
  cardFT:"النتيجة النهائية",cardFor:"الأهداف",lang:"עברית"}
 };
@@ -506,7 +506,7 @@ const DAYS=()=>t("days"),MONTHS=()=>t("months");
 
 let results = {};
 let openKey = null, draft = null, db = null, booted = false, canEdit = false, coachTeam = null;
-/* a coach (Firestore rules: email → team) edits only his own team's trainings and announcements */
+/* a coach (Firestore rules: email → team) manages only his own team: games, live, results, photos, trainings, announcements */
 const canTA=()=>canEdit||coachTeam===TEAM;
 const LS = "tzeirei-tira-2627-v2"+(TEAM==="kb"?"":"-"+TEAM);
 function lsLoad(){try{return JSON.parse(localStorage.getItem(LS)||"{}")}catch(e){return {}}}
@@ -1511,7 +1511,7 @@ async function probeAdmin(u){
   try{await db.doc("photoFull/_pushauth").set({ts:Date.now()},{merge:true});ok=true}catch(e){if(e&&e.code==="unavailable")return}
   try{ok?localStorage.setItem("tira-admin",u.uid):localStorage.removeItem("tira-admin")}catch(e){}
   if(fbUser!==u)return;
-  canEdit=ok;setSync(ok?"editMode":"notAllowed");renderAll();
+  canEdit=ok||!!coachTeam;if(ok)setSync("editMode");else if(!coachTeam)setSync("notAllowed");renderAll();
   if(!ok)probeCoach(u);
 }
 /* coach: the rules let him write only coachAuth/<his team> */
@@ -1522,14 +1522,14 @@ async function probeCoach(u){
   try{await db.doc("coachAuth/"+TEAM).set({ts:Date.now(),by:myEmail()},{merge:true});ok=true}catch(e){if(e&&e.code==="unavailable")return}
   try{ok?localStorage.setItem(COACH_KEY,u.uid+"|"+TEAM):localStorage.removeItem(COACH_KEY)}catch(e){}
   if(fbUser!==u)return;
-  coachTeam=ok?TEAM:null;if(ok)setSync("coachMode");renderAll();
+  coachTeam=ok?TEAM:null;canEdit=ok;setSync(ok?"coachMode":"notAllowed");renderAll();
 }
 function myEmail(){return ((typeof fbUser!=="undefined"&&fbUser&&fbUser.email)||"").toLowerCase()}
 function isOwner(){return myEmail()===OWNER_EMAIL}
 function myName(){return ((fbUser&&fbUser.displayName)||myEmail().split("@")[0]||"").split(" ")[0]}
 function renderAuth(){
   const el=document.getElementById("auth");
-  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()||!isOwner()?" ✓":""}</button>`:""}`}
+  if(fbUser){el.innerHTML=`<span>${esc(fbUser.email||"")}</span><button class="lnk" id="logout">${t("logout")}</button>${canEdit&&!coachTeam?`<button class="lnk" id="pushCfg" type="button">🔔 התראות${ghToken()||!isOwner()?" ✓":""}</button>`:""}`}
   else el.innerHTML=`<button class="lnk" id="login">${t("login")}</button>`;
 }
 document.getElementById("auth").addEventListener("click",async e=>{
@@ -1544,9 +1544,9 @@ try{
   db=firebase.firestore();
   try{db.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch(e){}
   firebase.auth().onAuthStateChanged(u=>{
-    fbUser=u;canEdit=!!(u&&u.email&&(u.email.toLowerCase()===OWNER_EMAIL||adminCache(u)));coachTeam=u&&!canEdit&&coachCache(u)?TEAM:null;
+    fbUser=u;canEdit=!!(u&&u.email&&(u.email.toLowerCase()===OWNER_EMAIL||adminCache(u)));coachTeam=u&&!canEdit&&coachCache(u)?TEAM:null;if(coachTeam)canEdit=true;
     if(u&&!isOwner())probeAdmin(u);
-    setSync(canEdit?"editMode":coachTeam?"coachMode":u?"notAllowed":"");
+    setSync(coachTeam?"coachMode":canEdit?"editMode":u?"notAllowed":"");
     renderAll();
   });
   db.collection("results").onSnapshot({includeMetadataChanges:true},snap=>{
