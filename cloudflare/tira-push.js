@@ -81,8 +81,8 @@ async function isFbAdmin(tok) {
   return true;
 }
 
-// A coach may send only announcement pushes ("ann": announcements and training changes) for his own team:
-// the Firestore rules let him write coachAuth/<team> and nothing else outside his team's trainings and announcements.
+// A coach may send pushes (live, result, announcements) only for his own team:
+// the Firestore rules let him write coachAuth/<his team> and nothing for other teams.
 async function isFbCoach(tok, team) {
   if (!/^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tok) || tok.length >= 4096) return false;
   const h = (await sha(tok)) + "|" + team, now = Date.now();
@@ -253,7 +253,7 @@ export default {
     let p; try { p = await req.json(); } catch { return json({ error: "bad json" }, 400); }
     if (!(await isAdmin(tok))) {
       const ct = /^[a-z][a-z0-9]{0,9}$/.test((p && p.team) || "") ? p.team : "kb";
-      if (!(p && p.cat === "ann" && await isFbCoach(tok, ct))) return json({ error: "unauthorized" }, 401);
+      if (!(p && await isFbCoach(tok, ct))) return json({ error: "unauthorized" }, 401);
     }
     const cat = CATS.includes(p.cat) ? p.cat : "live";
     const snd = SNDS.includes(p.snd) ? p.snd : undefined;
