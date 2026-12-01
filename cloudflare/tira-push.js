@@ -217,7 +217,7 @@ function teamReminder(tick, today, id, team, res) {
       msgs.push({ topic: tp + "he", ttl, title: `⚽ היום משחק!${g.time ? " " + g.time : ""}${lbl("he")}`,
         body: `צעירי טירה מול ${g.o} · ${g.home ? "בית" : "חוץ"}${heWhere ? " · " + heWhere : ""}\n${heComp} · בהצלחה! 💙` });
       msgs.push({ topic: tp + "ar", ttl, title: `⚽ مباراة اليوم!${g.time ? " " + g.time : ""}${lbl("ar")}`,
-        body: `شباب الطيرة ضد ${oppAr[g.o] || g.o} · ${g.home ? "على أرضنا" : "خارج أرضنا"}${arWhere ? " · " + arWhere : ""}\n${arComp} · بالتوفيق! 💙` });
+        body: `شباب الطيرة ضد ${oppAr[g.o] || g.x.opponentAr || g.o} · ${g.home ? "على أرضنا" : "خارج أرضنا"}${arWhere ? " · " + arWhere : ""}\n${arComp} · بالتوفيق! 💙` });
     }
   }
   {
