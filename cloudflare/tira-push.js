@@ -203,6 +203,7 @@ function teamReminder(tick, today, id, team, res) {
     const x = res["r" + r] || {};
     games.push({ comp: "league", r, o, home: typeof x.home === "boolean" ? x.home : !!h, date: x.date || isoFromDmy(d), time: x.time || tm || "", x });
   }
+  for (const x of Object.values(res)) if (x && x.comp === "lg" && x.date) games.push({ comp: "league", r: x.round || "", o: x.opponent || "", home: !!x.home, date: x.date, time: x.time || "", x });
   for (const x of Object.values(res)) if (x && x.comp === "cup" && x.date) games.push({ comp: "cup", o: x.opponent || "", home: !!x.home, date: x.date, time: x.time || "", stage: x.stage || "", x });
   const todays = games.filter(g => g.date === today && !(g.x.us != null && g.x.them != null));
   const msgs = [];
@@ -210,8 +211,8 @@ function teamReminder(tick, today, id, team, res) {
     for (const g of todays) {
       const heWhere = g.x.venue || (g.home ? "אצטדיון טירה" : (town[g.o] || [])[0] || "");
       const arWhere = g.x.venue || (g.home ? "ملعب الطيرة" : (town[g.o] || [])[1] || "");
-      const heComp = g.comp === "cup" ? `${S.he.cupFull}${g.stage ? " · " + g.stage : ""}` : `${S.he.leagueFull} · מחזור ${g.r}`;
-      const arComp = g.comp === "cup" ? S.ar.cupFull : `${S.ar.leagueFull} · المرحلة ${g.r}`;
+      const heComp = g.comp === "cup" ? `${S.he.cupFull}${g.stage ? " · " + g.stage : ""}` : (g.r ? `${S.he.leagueFull} · מחזור ${g.r}` : S.he.leagueFull);
+      const arComp = g.comp === "cup" ? S.ar.cupFull : (g.r ? `${S.ar.leagueFull} · المرحلة ${g.r}` : S.ar.leagueFull);
       const ttl = ttlUntil(g.time);
       msgs.push({ topic: tp + "he", ttl, title: `⚽ היום משחק!${g.time ? " " + g.time : ""}${lbl("he")}`,
         body: `צעירי טירה מול ${g.o} · ${g.home ? "בית" : "חוץ"}${heWhere ? " · " + heWhere : ""}\n${heComp} · בהצלחה! 💙` });
