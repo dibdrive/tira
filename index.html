@@ -395,6 +395,7 @@ html.nonums .pl .no,html.nonums .pchip b,html.nonums .pnb,html.nonums .pno{displ
     <form class="addcup" id="addLg" hidden>
       <div class="grid">
         <label class="full"><span data-t="fOpp">יריבה</span><input id="lOpp" required placeholder="שם הקבוצה היריבה" data-tp="fOppPh"></label>
+        <label class="full"><span data-t="fOppAr">שם היריבה בערבית (לא חובה)</span><input id="lOppAr" placeholder="למשל: هبوعيل الطيبة" data-tp="fOppArPh"></label>
         <label><span data-t="fDate">תאריך</span><input id="lDate" type="date" required></label>
         <label><span data-t="fTime">שעה</span><input id="lTime" type="time"></label>
         <label class="full"><span data-t="fHA">בית / חוץ</span><select id="lHome"><option value="1" data-t="home">בית</option><option value="0" data-t="away">חוץ</option></select></label>
@@ -415,6 +416,7 @@ html.nonums .pl .no,html.nonums .pchip b,html.nonums .pnb,html.nonums .pno{displ
     <form class="addcup" id="addCup" hidden>
       <div class="grid">
         <label class="full"><span data-t="fOpp">יריבה</span><input id="cOpp" required placeholder="שם הקבוצה היריבה" data-tp="fOppPh"></label>
+        <label class="full"><span data-t="fOppAr">שם היריבה בערבית (לא חובה)</span><input id="cOppAr" placeholder="למשל: هبوعيل الطيبة" data-tp="fOppArPh"></label>
         <label><span data-t="fDate">תאריך</span><input id="cDate" type="date" required></label>
         <label><span data-t="fTime">שעה</span><input id="cTime" type="time"></label>
         <label class="full"><span data-t="fHA">בית / חוץ</span><select id="cHome"><option value="1" data-t="home">בית</option><option value="0" data-t="away">חוץ</option></select></label>
@@ -469,7 +471,7 @@ const S={
 he:{team:"מ.כ. צעירי טירה",eyebrow:"ליגת ילדים ב׳ שרון 2 · גביע ילדים ב׳ · עונת 2026/27",
  wins:"ניצחונות",draws:"תיקו",losses:"הפסדים",gf:"שערי זכות",ga:"שערי חובה",pts:"נקודות",
  statsNote:p=>`מאזן הליגה בלבד · הגביע מסוכם בנפרד למטה · שוחקו ${p} מתוך ${leagueCount()}`,
- sponsor:"בחסות",scorersH:"מלך השערים",rosterH:"סגל הקבוצה",leagueFull:"ליגת ילדים ב׳",annH:"📢 הודעות מהקבוצה",annOld:n=>`הודעות קודמות (${n})`,annPushT:"📢 הודעה מצעירי טירה",trainH:"🗓️ אימונים",trainNext:"האימון הבא",trainNone:"עוד לא נקבעו אימונים קבועים",cancelled:"בוטל",trOffT:"❌ האימון בוטל",trOnT:"✅ האימון מתקיים כרגיל",trAddT:"🗓️ נוסף אימון",trOnce:"חד־פעמי",prefsH:"🔔 אילו התראות לקבל?",p_all:"הכול (כולל כל גול)",p_res:"תוצאות, תזכורות והודעות",p_ann:"רק הודעות מהקבוצה",p_off:"בלי התראות",netOff:"📶 אין חיבור – מוצגים הנתונים האחרונים",h2h:"מפגשים קודמים",tableBtn:"📊 טבלת הליגה",addCal:"📅 הוסף ליומן",icsAll:"📅 כל משחקי העונה ליומן",photos:"תמונות מהמשחק",photo:"תמונה",galErr:"לא ניתן לטעון תמונות",installBtn:"📲 הוסיפו את האתר למסך הבית",instIOS:"בספארי: לחצו על כפתור השיתוף ⬆️ ואז על „הוספה למסך הבית”",instSam:"בדפדפן סמסונג: לחצו על התפריט ☰ בתחתית המסך ← „הוסף דף אל” ← „מסך הבית”",instAnd:"בכרום: לחצו על התפריט ⋮ ואז על „הוספה למסך הבית” או „התקנת אפליקציה”",cupFull:"גביע ילדים ב׳",coachRole:"מאמן הקבוצה",skip:"דלג לתוכן הראשי",a11y:"♿ הצהרת נגישות",youthDirRole:"מנהל מקצועי מחלקת הנוער",addLg:"+ הוסף משחק ליגה",addCup:"+ הוסף משחק גביע",fOpp:"יריבה",fOppPh:"שם הקבוצה היריבה",fDate:"תאריך",fTime:"שעה",fHA:"בית / חוץ",fRoundPh:"ריק = המחזור הבא",fStage:"שלב",fStagePh:"למשל: סיבוב 2",fAdd:"הוסף",fCancel:"ביטול",fNeed:"צריך יריבה ותאריך",leagueH:"ליגה · שרון 2",cupH:"🏆 גביע ילדים ב׳",
+ sponsor:"בחסות",scorersH:"מלך השערים",rosterH:"סגל הקבוצה",leagueFull:"ליגת ילדים ב׳",annH:"📢 הודעות מהקבוצה",annOld:n=>`הודעות קודמות (${n})`,annPushT:"📢 הודעה מצעירי טירה",trainH:"🗓️ אימונים",trainNext:"האימון הבא",trainNone:"עוד לא נקבעו אימונים קבועים",cancelled:"בוטל",trOffT:"❌ האימון בוטל",trOnT:"✅ האימון מתקיים כרגיל",trAddT:"🗓️ נוסף אימון",trOnce:"חד־פעמי",prefsH:"🔔 אילו התראות לקבל?",p_all:"הכול (כולל כל גול)",p_res:"תוצאות, תזכורות והודעות",p_ann:"רק הודעות מהקבוצה",p_off:"בלי התראות",netOff:"📶 אין חיבור – מוצגים הנתונים האחרונים",h2h:"מפגשים קודמים",tableBtn:"📊 טבלת הליגה",addCal:"📅 הוסף ליומן",icsAll:"📅 כל משחקי העונה ליומן",photos:"תמונות מהמשחק",photo:"תמונה",galErr:"לא ניתן לטעון תמונות",installBtn:"📲 הוסיפו את האתר למסך הבית",instIOS:"בספארי: לחצו על כפתור השיתוף ⬆️ ואז על „הוספה למסך הבית”",instSam:"בדפדפן סמסונג: לחצו על התפריט ☰ בתחתית המסך ← „הוסף דף אל” ← „מסך הבית”",instAnd:"בכרום: לחצו על התפריט ⋮ ואז על „הוספה למסך הבית” או „התקנת אפליקציה”",cupFull:"גביע ילדים ב׳",coachRole:"מאמן הקבוצה",skip:"דלג לתוכן הראשי",a11y:"♿ הצהרת נגישות",youthDirRole:"מנהל מקצועי מחלקת הנוער",addLg:"+ הוסף משחק ליגה",addCup:"+ הוסף משחק גביע",fOpp:"יריבה",fOppPh:"שם הקבוצה היריבה",fDate:"תאריך",fTime:"שעה",fHA:"בית / חוץ",fRoundPh:"ריק = המחזור הבא",fStage:"שלב",fStagePh:"למשל: סיבוב 2",fAdd:"הוסף",fCancel:"ביטול",fNeed:"צריך יריבה ותאריך",fOppAr:"שם היריבה בערבית (לא חובה)",fOppArPh:"למשל: هبوعيل الطيبة",leagueH:"ליגה · שרון 2",cupH:"🏆 גביע ילדים ב׳",
  leagueSum:p=>`${p} מתוך ${leagueCount()} שוחקו`,cupSum:(n,c)=>`${n} משחקים · ${c.w} ניצחונות · ${c.d} תיקו · ${c.l} הפסדים · שערי זכות ${c.gf} · שערי חובה ${c.ga}`,
  days:["ראשון","שני","שלישי","רביעי","חמישי","שישי","שבת"],day:d=>`יום ${d}`,
  months:["ינואר","פברואר","מרץ","אפריל","מאי","יוני","יולי","אוגוסט","ספטמבר","אוקטובר","נובמבר","דצמבר"],
@@ -489,7 +491,7 @@ he:{team:"מ.כ. צעירי טירה",eyebrow:"ליגת ילדים ב׳ שרון
 ar:{team:"شباب الطيرة",eyebrow:"دوري الأولاد ب׳ الشارون 2 · كأس الأولاد ب׳ · موسم 2026/27",
  wins:"فوز",draws:"تعادل",losses:"خسارة",gf:"أهداف لنا",ga:"أهداف علينا",pts:"نقاط",
  statsNote:p=>`حصيلة الدوري فقط · الكأس منفصل في الأسفل · لُعبت ${p} من ${leagueCount()}`,
- sponsor:"برعاية",scorersH:"الهدّافون",rosterH:"لاعبو الفريق",leagueFull:"دوري الأولاد ب׳",annH:"📢 رسائل من الفريق",annOld:n=>`رسائل سابقة (${n})`,annPushT:"📢 رسالة من شباب الطيرة",trainH:"🗓️ التدريبات",trainNext:"التدريب القادم",trainNone:"لم تُحدَّد مواعيد التدريب بعد",cancelled:"أُلغي",trOffT:"❌ أُلغي التدريب",trOnT:"✅ التدريب في موعده",trAddT:"🗓️ أُضيف تدريب",trOnce:"لمرة واحدة",prefsH:"🔔 أي إشعارات تريد؟",p_all:"الكل (مع كل هدف)",p_res:"النتائج والتذكيرات والرسائل",p_ann:"رسائل الفريق فقط",p_off:"بدون إشعارات",netOff:"📶 لا يوجد اتصال – تُعرض آخر البيانات",h2h:"مواجهات سابقة",tableBtn:"📊 جدول الدوري",addCal:"📅 أضف إلى التقويم",icsAll:"📅 كل مباريات الموسم إلى التقويم",photos:"صور من المباراة",photo:"صورة",galErr:"تعذّر تحميل الصور",installBtn:"📲 أضيفوا الموقع إلى الشاشة الرئيسية",instIOS:"في سفاري: اضغطوا زر المشاركة ⬆️ ثم «إضافة إلى الشاشة الرئيسية»",instSam:"في متصفح سامسونج: اضغطوا القائمة ☰ في أسفل الشاشة ← «إضافة صفحة إلى» ← «الشاشة الرئيسية»",instAnd:"في كروم: اضغطوا القائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق»",cupFull:"كأس الأولاد ب׳",coachRole:"مدرّب الفريق",skip:"انتقل إلى المحتوى الرئيسي",a11y:"♿ بيان إمكانية الوصول",youthDirRole:"المدير المهني لقسم الناشئين",addLg:"+ إضافة مباراة دوري",addCup:"+ إضافة مباراة كأس",fOpp:"الفريق الخصم",fOppPh:"اسم الفريق الخصم",fDate:"التاريخ",fTime:"الساعة",fHA:"على أرضنا / خارج أرضنا",fRoundPh:"فارغ = المرحلة التالية",fStage:"الدور",fStagePh:"مثلاً: الدور 2",fAdd:"إضافة",fCancel:"إلغاء",fNeed:"يجب إدخال الخصم والتاريخ",leagueH:"الدوري · الشارون 2",cupH:"🏆 كأس الأولاد ب׳",
+ sponsor:"برعاية",scorersH:"الهدّافون",rosterH:"لاعبو الفريق",leagueFull:"دوري الأولاد ب׳",annH:"📢 رسائل من الفريق",annOld:n=>`رسائل سابقة (${n})`,annPushT:"📢 رسالة من شباب الطيرة",trainH:"🗓️ التدريبات",trainNext:"التدريب القادم",trainNone:"لم تُحدَّد مواعيد التدريب بعد",cancelled:"أُلغي",trOffT:"❌ أُلغي التدريب",trOnT:"✅ التدريب في موعده",trAddT:"🗓️ أُضيف تدريب",trOnce:"لمرة واحدة",prefsH:"🔔 أي إشعارات تريد؟",p_all:"الكل (مع كل هدف)",p_res:"النتائج والتذكيرات والرسائل",p_ann:"رسائل الفريق فقط",p_off:"بدون إشعارات",netOff:"📶 لا يوجد اتصال – تُعرض آخر البيانات",h2h:"مواجهات سابقة",tableBtn:"📊 جدول الدوري",addCal:"📅 أضف إلى التقويم",icsAll:"📅 كل مباريات الموسم إلى التقويم",photos:"صور من المباراة",photo:"صورة",galErr:"تعذّر تحميل الصور",installBtn:"📲 أضيفوا الموقع إلى الشاشة الرئيسية",instIOS:"في سفاري: اضغطوا زر المشاركة ⬆️ ثم «إضافة إلى الشاشة الرئيسية»",instSam:"في متصفح سامسونج: اضغطوا القائمة ☰ في أسفل الشاشة ← «إضافة صفحة إلى» ← «الشاشة الرئيسية»",instAnd:"في كروم: اضغطوا القائمة ⋮ ثم «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق»",cupFull:"كأس الأولاد ب׳",coachRole:"مدرّب الفريق",skip:"انتقل إلى المحتوى الرئيسي",a11y:"♿ بيان إمكانية الوصول",youthDirRole:"المدير المهني لقسم الناشئين",addLg:"+ إضافة مباراة دوري",addCup:"+ إضافة مباراة كأس",fOpp:"الفريق الخصم",fOppPh:"اسم الفريق الخصم",fDate:"التاريخ",fTime:"الساعة",fHA:"على أرضنا / خارج أرضنا",fRoundPh:"فارغ = المرحلة التالية",fStage:"الدور",fStagePh:"مثلاً: الدور 2",fAdd:"إضافة",fCancel:"إلغاء",fNeed:"يجب إدخال الخصم والتاريخ",fOppAr:"اسم الخصم بالعربية (اختياري)",fOppArPh:"مثلاً: هبوعيل الطيبة",leagueH:"الدوري · الشارون 2",cupH:"🏆 كأس الأولاد ب׳",
  leagueSum:p=>`لُعبت ${p} من ${leagueCount()}`,cupSum:(n,c)=>`${n} مباريات · ${c.w} فوز · ${c.d} تعادل · ${c.l} خسارة · أهداف لنا ${c.gf} · أهداف علينا ${c.ga}`,
  days:["الأحد","الإثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"],day:d=>d,
  months:["كانون الثاني","شباط","آذار","نيسان","أيار","حزيران","تموز","آب","أيلول","تشرين الأول","تشرين الثاني","كانون الأول"],
@@ -547,7 +549,7 @@ const AR_UI={
 "🟥 אדום":"🟥 أحمر","🟥 מי קיבל אדום?":"🟥 من حصل على الأحمر؟","🟨 מי קיבל צהוב?":"🟨 من حصل على الأصفر؟","🟨 צהוב":"🟨 أصفر",
 "מנהל את המשחק החי. אתה רואה את העדכונים בזמן אמת.":"يدير المباراة المباشرة. أنت ترى التحديثات مباشرة.",
 "🔔 תזכורת: השעה שבה ההורים יקבלו \"היום אימון\" (ברבע שעה עגול). באימון קבוע אפשר להשאיר ריק: 11:00 לאימון מ־13:00 ואילך, ושעתיים לפני אימון מוקדם יותר.":"🔔 تذكير: الساعة التي يستلم فيها الأهالي \"اليوم تدريب\" (بربع ساعة كامل). في التدريب الثابت يمكن تركها فارغة: 11:00 للتدريب من 13:00 فصاعدًا، وقبل ساعتين للتدريب الأبكر.",
-"נקודה":"نقطة"
+"נקודה":"نقطة","שם היריבה בערבית":"اسم الخصم بالعربية","למשל: هبوعيل الطيبة":"مثلاً: هبوعيل الطيبة"
 };
 const AR_RX=[
 [/^סגל למשחק · (\d+) שחקנים$/,"التشكيلة للمباراة · $1 لاعبين"],[/^מעלה (\d+) מתוך (\d+)…$/,"جارٍ رفع $1 من $2…"],[/^✓ הועלו (\d+) תמונות$/,"✓ تم رفع $1 صور"],
@@ -583,7 +585,10 @@ if(TD&&TD.s)for(const l of ["he","ar"])Object.assign(S[l],TD.s[l]||{});
 const teamLabel=(id,l)=>{const m=(window.TEAMS||{})[id];return m?(m[l||LANG]||m.he):""};
 const t=(k,...a)=>{const v=S[LANG][k]??S.he[k];return typeof v==="function"?v(...a):v};
 const pName=no=>{const p=ROSTER.find(r=>r[0]===no);if(!p)return "";return LANG==="ar"&&AR_NAMES[no]?AR_NAMES[no]:p[1]};
-const oName=o=>LANG==="ar"&&OPP_AR[o]?OPP_AR[o]:o;
+/* Arabic opponent name: this team's list, any other team's list, or the name typed for a game added in the app */
+const OPP_AR_ALL=Object.assign({},...Object.values(window.TEAMS||{}).map(x=>(x&&x.oppAr)||{}),OPP_AR);
+const oppArTyped=o=>{for(const k in results){const v=results[k];if(v&&v.opponent===o&&v.opponentAr)return v.opponentAr}return ""};
+const oName=o=>LANG==="ar"&&(OPP_AR_ALL[o]||oppArTyped(o))||o;
 const dispName=n=>{const m=String(n||"").match(/^(.*?)\s*\((\d+)\)\s*$/);if(m&&ROSTER.some(r=>r[0]===+m[2]))return NUMS?`${pName(+m[2])} (${m[2]})`:pName(+m[2]);return n};
 const noOf=n=>{const m=String(n||"").match(/\((\d+)\)\s*$/);return m?+m[1]:null};
 const DAYS=()=>t("days"),MONTHS=()=>t("months");
@@ -783,16 +788,17 @@ function hintText(){const sum=draft.scorers.reduce((a,s)=>a+(s.goals||0),0);
   return ["המבקיעים תואמים לתוצאה",false]}
 function editor(g){
   const d=draft;
-  const us=`<div class="team us"><label for="us">${T}</label><input class="num" id="us" inputmode="numeric" type="number" min="0" max="99" value="${d.us??""}"></div>`;
-  const th=`<div class="team"><label for="them">${esc(g.o)}</label><input class="num" id="them" inputmode="numeric" type="number" min="0" max="99" value="${d.them??""}"></div>`;
+  const us=`<div class="team us"><label for="us">${t("team")}</label><input class="num" id="us" inputmode="numeric" type="number" min="0" max="99" value="${d.us??""}"></div>`;
+  const th=`<div class="team"><label for="them">${esc(oName(g.o))}</label><input class="num" id="them" inputmode="numeric" type="number" min="0" max="99" value="${d.them??""}"></div>`;
   const [ht,warn]=hintText();
   return `<div class="edit">
-    <div class="hint">${g.comp==="cup"?"גביע":"ליגה"} · ${g.home?"משחק בית":"משחק חוץ"}${g.moved?` · מועד מקורי: ${fmt(g.origDate)}`:""}</div>
+    <div class="hint">${g.comp==="cup"?t("cup"):t("league")} · ${trS(g.home?"משחק בית":"משחק חוץ")}${g.moved?` · מועד מקורי: ${fmt(g.origDate)}`:""}</div>
     <div class="when"><label for="gDate">תאריך<input class="txt" type="date" id="gDate" value="${d.date}"></label><label for="gTime">שעה<input class="txt" type="time" id="gTime" value="${d.time}"></label></div>
     <label class="slabel caprow" for="gHome">בית / חוץ<select class="txt" id="gHome"><option value="1"${d.home?" selected":""}>בית</option><option value="0"${d.home?"":" selected"}>חוץ</option></select></label>
     <label class="slabel caprow" for="gVenue">מגרש (לניווט בוויז)<input class="txt" id="gVenue" value="${esc(d.venue||"")}" placeholder="${g.home?HOME_VENUE:"למשל: אצטדיון "+((TOWN[g.o]||[""])[0])}"></label>
     <label class="slabel caprow" for="gLoc">מיקום מדויק (לא חובה)<input class="txt" id="gLoc" dir="ltr" value="${esc(d.locRaw||"")}" placeholder="קישור מ-Waze / Google Maps או קואורדינטות"></label>
     <div class="locrow"><button type="button" class="btn sm" id="gLocMe">📍 אני במגרש עכשיו</button><span class="hint" id="locHint">${d.locRaw?(parseLoc(d.locRaw)?"✓ נקודה זוהתה":"⚠ לא זוהה מיקום בקישור"):""}</span></div>
+    ${g.comp==="cup"||g.extra?`<label class="slabel caprow" for="gOppAr">שם היריבה בערבית<input class="txt" id="gOppAr" value="${esc(d.oppAr||"")}" placeholder="למשל: هبوعيل الطيبة"></label>`:""}
     ${g.comp==="cup"?`<label class="slabel caprow" for="gStage">סיבוב / שלב<input class="txt" id="gStage" value="${esc(d.stage||"")}" placeholder="למשל: סיבוב 2"></label>`:""}
     <div class="board">${g.home?us:th}<span class="dash">:</span>${g.home?th:us}</div>
     <div class="sqhead"><span class="slabel">סגל למשחק · ${d.squad.length} שחקנים</span>
@@ -835,7 +841,7 @@ function gameByKey(k){return allGames().find(g=>g.key===k)}
 function openGame(k){
   if(openKey===k){markEditing(k,false);openKey=null;draft=null;renderGames();return}
   openKey=k;const x=results[k]||{},g=gameByKey(k);markEditing(k,true);
-  draft={us:x.us??null,them:x.them??null,scorers:(x.scorers||[]).map(s=>({...s})),assists:(x.assists||[]).map(s=>({...s})),squad:[...(x.squad||[])],captain:x.captain??null,date:iso(g.date),time:g.time||"",home:!!g.home,venue:x.venue||"",locRaw:x.loc||"",stage:x.stage||(g.comp==="cup"?"סיבוב "+g.cr:"")};
+  draft={us:x.us??null,them:x.them??null,scorers:(x.scorers||[]).map(s=>({...s})),assists:(x.assists||[]).map(s=>({...s})),squad:[...(x.squad||[])],captain:x.captain??null,date:iso(g.date),time:g.time||"",home:!!g.home,venue:x.venue||"",locRaw:x.loc||"",stage:x.stage||(g.comp==="cup"?"סיבוב "+g.cr:""),oppAr:x.opponentAr||""};
   renderGames();
   document.getElementById("g-"+k).scrollIntoView({block:"nearest",behavior:"smooth"});
 }
@@ -877,6 +883,7 @@ const onGameClick=async e=>{
     const base=results[k]?{...results[k]}:{round:+k.slice(1)};
     const rec={...base,us:draft.us,them:draft.them,squad:[...draft.squad].sort((a,b)=>a-b),captain:draft.captain,date:draft.date,time:draft.time||"",home:!!draft.home,venue:(draft.venue||"").trim(),loc:parseLoc(draft.locRaw)||"",scorers:draft.scorers.filter(s=>s.name.trim()).map(s=>({name:s.name.trim(),goals:s.goals})),assists:draft.assists.filter(s=>s.name.trim()).map(s=>({name:s.name.trim(),n:s.n}))};
     if(rec.comp==="cup")rec.stage=(draft.stage||"").trim();
+    if(rec.comp==="cup"||rec.comp==="lg")rec.opponentAr=(draft.oppAr||"").trim();
     delete rec.editing;
     if(b.id==="golive"){rec.live={st:"pre"};if(!lockedByOther(rec))Object.assign(rec,lockPatch())}
     b.disabled=true;b.textContent="שומר…";
@@ -897,6 +904,7 @@ const onGameInput=e=>{
   else if(tg.id==="gVenue"){draft.venue=tg.value;return}
   else if(tg.id==="gLoc"){draft.locRaw=tg.value;const lh=document.getElementById("locHint");if(lh)lh.textContent=tg.value.trim()?(parseLoc(tg.value)?"✓ נקודה זוהתה":"⚠ לא זוהה מיקום. בגוגל מפות: לחיצה ארוכה על המגרש ← העתק את המספרים שמופיעים למעלה"):"";return}
   else if(tg.id==="gStage"){draft.stage=tg.value;return}
+  else if(tg.id==="gOppAr"){draft.oppAr=tg.value;return}
   else if(tg.dataset.i!=null)draft.scorers[+tg.dataset.i].name=tg.value;
   else if(tg.dataset.ai!=null){draft.assists[+tg.dataset.ai].name=tg.value;return}
   const h=document.querySelector(".edit .status");if(h){const [ht,w]=hintText();h.textContent=ht;h.classList.toggle("warn",w)}
@@ -910,7 +918,7 @@ form.addEventListener("submit",async e=>{
   const opp=document.getElementById("cOpp").value.trim(),date=document.getElementById("cDate").value;
   if(!opp||!date){document.getElementById("cHint").textContent=t("fNeed");return}
   const k="c"+date.replaceAll("-","")+Math.random().toString(36).slice(2,6);
-  await writeDoc(k,{comp:"cup",opponent:opp,date,time:document.getElementById("cTime").value||"",home:document.getElementById("cHome").value==="1",stage:document.getElementById("cStage").value.trim(),us:null,them:null,scorers:[]});
+  await writeDoc(k,{comp:"cup",opponent:opp,opponentAr:document.getElementById("cOppAr").value.trim(),date,time:document.getElementById("cTime").value||"",home:document.getElementById("cHome").value==="1",stage:document.getElementById("cStage").value.trim(),us:null,them:null,scorers:[]});
   form.reset();form.hidden=true;addBtn.hidden=false;document.getElementById("cHint").textContent="";renderAll();
 });
 const lgForm=document.getElementById("addLg"),lgBtn=document.getElementById("addLgBtn");
@@ -921,7 +929,7 @@ lgForm.addEventListener("submit",async e=>{
   const opp=document.getElementById("lOpp").value.trim(),date=document.getElementById("lDate").value;
   if(!opp||!date){document.getElementById("lHint").textContent=t("fNeed");return}
   const k="x"+date.replaceAll("-","")+Math.random().toString(36).slice(2,6),round=parseInt(document.getElementById("lRound").value,10);
-  await writeDoc(k,{comp:"lg",opponent:opp,date,time:document.getElementById("lTime").value||"",home:document.getElementById("lHome").value==="1",...(round>0?{round}:{}),us:null,them:null,scorers:[]});
+  await writeDoc(k,{comp:"lg",opponent:opp,opponentAr:document.getElementById("lOppAr").value.trim(),date,time:document.getElementById("lTime").value||"",home:document.getElementById("lHome").value==="1",...(round>0?{round}:{}),us:null,them:null,scorers:[]});
   lgForm.reset();lgForm.hidden=true;lgBtn.hidden=false;document.getElementById("lHint").textContent="";renderAll();
 });
 document.getElementById("roster").addEventListener("click",e=>{const p=e.target.closest("[data-player]");if(p)openPlayer(+p.dataset.player)});
@@ -1180,7 +1188,7 @@ function renderLive(){
       const sq=lc.sq;
       const pool=sq.length?sq:ROSTER;
       const who=livePick.side==="us"?`<div class="slabel">מי הבקיע?</div><div class="chips">${pool.map(p=>`<button class="pchip" data-pk="${p[0]}" aria-pressed="${livePick.no===p[0]}"><b>${p[0]}</b>${esc(p[1])}</button>`).join("")}</div>`+
-        (livePick.no!=null?`<div class="slabel">מי בישל? (לא חובה)</div><div class="chips"><button class="pchip" data-ak="" aria-pressed="${livePick.ast==null}">בלי בישול</button>${pool.filter(p=>p[0]!==livePick.no).map(p=>`<button class="pchip" data-ak="${p[0]}" aria-pressed="${livePick.ast===p[0]}"><b>${p[0]}</b>${esc(p[1])}</button>`).join("")}</div>`:""):`<div class="slabel">גול ל${esc(g.o)}</div>`;
+        (livePick.no!=null?`<div class="slabel">מי בישל? (לא חובה)</div><div class="chips"><button class="pchip" data-ak="" aria-pressed="${livePick.ast==null}">בלי בישול</button>${pool.filter(p=>p[0]!==livePick.no).map(p=>`<button class="pchip" data-ak="${p[0]}" aria-pressed="${livePick.ast===p[0]}"><b>${p[0]}</b>${esc(p[1])}</button>`).join("")}</div>`:""):`<div class="slabel">גול ל${esc(oName(g.o))}</div>`;
       ctrl+=`<div class="lpick">${who}<label class="slabel lminrow" for="lmin">דקה<input id="lmin" class="txt" type="number" inputmode="numeric" min="1" max="120" value="${livePick.min}"></label><div class="hint" id="lhint"></div><div class="actions"><button class="btn primary" data-lv="lsave">רשום גול</button><button class="btn ghost" data-lv="lcancel">ביטול</button></div></div>`;
     }
   }
