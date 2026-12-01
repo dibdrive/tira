@@ -81,6 +81,19 @@ async function isFbAdmin(tok) {
   return true;
 }
 
+// A coach may send only announcement pushes ("ann": announcements and training changes) for his own team:
+// the Firestore rules let him write coachAuth/<team> and nothing else outside his team's trainings and announcements.
+async function isFbCoach(tok, team) {
+  if (!/^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tok) || tok.length >= 4096) return false;
+  const h = (await sha(tok)) + "|" + team, now = Date.now();
+  if ((okTokens.get(h) || 0) > now) return true;
+  const url = "https://firestore.googleapis.com/v1/projects/tira-kids/databases/(default)/documents/coachAuth/" + team + "?updateMask.fieldPaths=ts";
+  const r = await fetch(url, { method: "PATCH", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ fields: { ts: { integerValue: String(now) } } }) });
+  if (!r.ok) return false;
+  okTokens.set(h, now + 10 * 60 * 1000);
+  return true;
+}
+
 async function isAdmin(tok) {
   if (/^ey[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(tok) && tok.length < 4096) return isFbAdmin(tok);
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(tok)) return false;
@@ -237,8 +250,11 @@ export default {
     }
     if (req.method !== "POST") return json({ error: "method" }, 405);
     const tok = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-    if (!(await isAdmin(tok))) return json({ error: "unauthorized" }, 401);
     let p; try { p = await req.json(); } catch { return json({ error: "bad json" }, 400); }
+    if (!(await isAdmin(tok))) {
+      const ct = /^[a-z][a-z0-9]{0,9}$/.test((p && p.team) || "") ? p.team : "kb";
+      if (!(p && p.cat === "ann" && await isFbCoach(tok, ct))) return json({ error: "unauthorized" }, 401);
+    }
     const cat = CATS.includes(p.cat) ? p.cat : "live";
     const snd = SNDS.includes(p.snd) ? p.snd : undefined;
     const team = /^[a-z][a-z0-9]{0,9}$/.test(p.team || "") && p.team !== "kb" ? p.team + "_" : "";
