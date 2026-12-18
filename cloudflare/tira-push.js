@@ -8,7 +8,8 @@
 //     11:00 for trainings from 13:00 on and 2 hours before earlier ones (not before 06:00).
 //   One-off trainings live in _train.extra [{date:"YYYY-MM-DD",time,place,remind}], weekly ones in _train.slots.
 // - GET /?dry=game|training|HH:MM  -> shows what would be sent today (nothing is sent)
-// - Cron also syncs league game dates/times from football.org.il (see "game times" below); GET /?dry=ifa&team=kb previews it
+// - On app visits (GET /table) it syncs league game dates/times from football.org.il and fills in missing results
+//   (football.org.il for נערים ג׳, vole.one.co.il for the children's leagues); GET /?dry=ifa|results&team=kb previews it
 // Secret FIREBASE_SA = full JSON of a Firebase service-account key (Settings > Variables and Secrets).
 const PROJECT = "tira-kids";
 const ADMIN = "dibdrive";
@@ -265,7 +266,7 @@ async function ifaGames(tid) {
     const tm = (f["שעה"] || "").match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) || text.replace(/\d{1,2}\/\d{1,2}\/\d{2,4}/g, "").match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
     const rm = (f["מחזור"] || "").match(/(\d+)/) || text.match(/מחזור\s*\|?\s*(\d+)/), rd = rm ? +rm[1] : 0;
     const y = d[3].length === 2 ? "20" + d[3] : d[3];
-    out.push({ date: `${y}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`, time: tm && tm[0] !== "00:00" ? `${tm[1].padStart(2, "0")}:${tm[2]}` : "", round: rd, venue: (f["אצטדיון"] || "").trim(), text: norm(text) });
+    out.push({ date: `${y}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`, time: tm && tm[0] !== "00:00" ? `${tm[1].padStart(2, "0")}:${tm[2]}` : "", round: rd, venue: (f["אצטדיון"] || "").trim(), gid: +((chunk.match(/game_id=(\d+)/) || [])[1] || 0), game: (f["משחק"] || "").trim(), res: ((f["תוצאה"] || "").match(/^(\d+)\s*-\s*(\d+)$/) || []).slice(1, 3).map(Number), text: norm(text) });
   }
   return out;
 }
@@ -293,7 +294,7 @@ function ifaPlan(id, team, res, games, today) {
 async function fsPatch(env, key, set) {
   const at = await accessToken(env, FS_SCOPE);
   const mask = Object.keys(set).map(k => "updateMask.fieldPaths=" + k).join("&");
-  const fields = {}; for (const k in set) fields[k] = { stringValue: String(set[k]) };
+  const fields = {}; for (const k in set) fields[k] = toFs(set[k]);
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}?${mask}`, { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ fields }) });
   if (!r.ok) throw new Error("firestore " + r.status + " " + (await r.text()).slice(0, 200));
 }
@@ -322,6 +323,106 @@ async function ifaSync(env, id, teams, all, today, write) {
   }
   return { id, ifa: tid, games: games.map(({ text, ...g }) => g), plan };
 }
+// ---------- results ----------
+// A finished league game that has no score in the app gets one: נערים ג׳ from its football.org.il game page
+// (score, scorers, line-up, subs, yellow cards), the children's leagues from vole.one.co.il (score only).
+// A game that already has a score (typed by hand or kept live by a coach) is never touched.
+// A game from the last day also gets a "result" push. GET /?dry=results&team=kb previews it.
+const VOLE_KB = 1256;
+const voleId = (id, t) => id === "kb" ? VOLE_KB : +((String((t || {}).table || "").match(/vole\.one\.co\.il\/league\/(\d+)/) || [])[1] || 0);
+const normT = s => norm(s).replace(/צו פיוס/g, "").replace(/\s+/g, " ").trim();
+const sameTeam = (a, b) => { a = normT(a); b = normT(b); const inc = (x, y) => x.includes(y) && !/\d/.test(x.replace(y, "")); return !!a && !!b && (a === b || inc(a, b) || inc(b, a)); };
+const isUs = s => normT(s).includes("צעירי טירה");
+const toFs = v => v === null || v === undefined ? { nullValue: null } : typeof v === "boolean" ? { booleanValue: v } : typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(toFs) } } : typeof v === "object" ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, toFs(x)])) } } : { stringValue: String(v) };
+async function voleGames(league, tid) {
+const get = r => fetch("https://vole.one.co.il/api/leagues/rounds?league_id=" + league + (r != null ? "&round=" + r : ""), { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "application/json" } }).then(r => r.ok ? r.json() : null).catch(() => null);
+const cur = await get(null); if (!cur) return [];
+const n = ((cur.league || {}).round || {}).number || 1;
+const more = await Promise.all([n - 2, n - 3].filter(r => r >= 0).map(get));
+const out = [];
+for (const j of [cur, ...more]) for (const g of (j && j.games) || []) {
+const h = g.home || {}, a = g.away || {}, hid = ((h.team || {}).provider || {}).id, aid = ((a.team || {}).provider || {}).id;
+if (!g.is_finished || (hid !== tid && aid !== tid) || typeof h.goals !== "number" || typeof a.goals !== "number") continue;
+const home = hid === tid, o = home ? a : h;
+out.push({ date: ilAt(Date.parse(g.date)).date, opp: ((o.team || {}).provider || {}).name || ((o.team || {}).one || {}).name || "", home, us: home ? h.goals : a.goals, them: home ? a.goals : h.goals });
+}
+return out;
+}
+// IFA team page rows: game "home - away", result "away-home"
+function ifaFinished(games) {
+return games.filter(g => g.res && g.res.length === 2 && g.game.includes(" - ")).map(g => {
+const [hn, an] = g.game.split(" - "), home = isUs(hn) && !isUs(an);
+return { date: g.date, opp: (home ? an : hn).trim(), home, us: home ? g.res[1] : g.res[0], them: home ? g.res[0] : g.res[1], gid: g.gid };
+});
+}
+// the fixture a finished game belongs to: the closest-dated game against that opponent (within 45 days); only if it has no score
+function resultPlan(id, team, res, fin) {
+const pre = id === "kb" ? "" : id + "__", plan = [], used = new Set();
+for (const g of fin) {
+let best = null;
+for (const [r, d, o] of team.fix || []) {
+if (!sameTeam(o, g.opp)) continue;
+const x = res["r" + r] || {}, dd = Math.abs(Date.parse(x.date || isoFromDmy(d)) - Date.parse(g.date)) / 864e5;
+if (!best || dd < best.dd) best = { r, o, x, dd };
+}
+if (!best || best.dd > 45 || used.has(best.r) || best.x.us != null || best.x.them != null) continue;
+used.add(best.r);
+plan.push({ key: pre + "r" + best.r, r: best.r, o: best.o, g });
+}
+return plan;
+}
+function ifaGameRec(html, g, roster) {
+const H = ["ביתית הרכב פותח", "אורחת הרכב פותח", "ביתית מחליפים", "אורחת מחליפים", "ביתית לא שותפו"];
+const pos = H.map(h => { const m = new RegExp("<h2[^>]*>\\s*" + h + "\\s*</h2>").exec(html); return m ? m.index : -1; });
+if (pos.some(p => p < 0)) return null;
+const seg = i => html.slice(pos[i], pos[i + 1]);
+const players = s => [...s.matchAll(/<span class="number">\s*מס'\s*(\d+)\s*<\/span>\s*<span class="name">\s*<b>([^<]+)<\/b>([^<]*)<\/span>\s*<span class="moves">([\s\S]*?)<\/div>/g)].map(m => ({
+no: +m[1], name: m[2].trim(), cap: /\(C\)/.test(m[3]),
+ev: [...m[4].matchAll(/<span class="sr-only[^"]*">([^<]+)<\/span>\s*<span class="sr-only">דקה<\/span>\s*(\d+)/g)].map(e => [e[1].trim(), +e[2]]) }));
+const hxi = players(seg(0)), axi = players(seg(1)), hsub = players(seg(2)), asub = players(seg(3));
+const [xi0, sub0, oxi, osub] = g.home ? [hxi, hsub, axi, asub] : [axi, asub, hxi, hsub];
+const all = [...xi0, ...sub0], oall = [...oxi, ...osub], R = Object.fromEntries((roster || []).map(([n, nm]) => [n, nm]));
+const nm = p => (R[p.no] || p.name) + " (" + p.no + ")";
+const h = m => m <= 40 ? 1 : 2, ts = m => 1794000000000 + m;
+let n = 0; const id = () => "ifa" + g.gid + "_" + (++n);
+const events = [], tally = {}, xev = [];
+for (const p of all) for (const [t, m] of p.ev) if (t === "שער") { events.push({ id: id(), side: "us", no: p.no, name: nm(p), min: m, h: h(m), ts: ts(m) }); tally[p.no] = (tally[p.no] || 0) + 1; }
+for (const p of oall) for (const [t, m] of p.ev) if (t === "שער עצמי") events.push({ id: id(), side: "us", no: null, name: "שער עצמי", min: m, h: h(m), ts: ts(m) });
+for (const p of oall) for (const [t, m] of p.ev) if (t === "שער") events.push({ id: id(), side: "them", no: null, name: "", min: m, h: h(m), ts: ts(m) });
+for (const p of all) for (const [t, m] of p.ev) if (t === "שער עצמי") events.push({ id: id(), side: "them", no: null, name: "", min: m, h: h(m), ts: ts(m) });
+for (const p of all) for (const [t, m] of p.ev) if (t === "כרטיס צהוב") xev.push({ id: id(), t: "y", no: p.no, min: m, h: h(m), ts: ts(m) });
+const outs = all.flatMap(p => p.ev.filter(e => e[0] === "יצא").map(e => [e[1], p.no])).sort((a, b) => a[0] - b[0]);
+const ins = sub0.flatMap(p => p.ev.filter(e => e[0] === "נכנס").map(e => [e[1], p.no])).sort((a, b) => a[0] - b[0]);
+for (const [m, inNo] of ins) { const k = outs.findIndex(o => o[0] === m); if (k >= 0) { xev.push({ id: id(), t: "sub", in: inNo, out: outs[k][1], min: m, h: h(m), ts: ts(m) }); outs.splice(k, 1); } }
+const xi = xi0.map(p => p.no).sort((a, b) => a - b), cap = (xi0.find(p => p.cap) || {}).no;
+return { scorers: Object.entries(tally).map(([no, c]) => ({ name: nm(all.find(p => p.no === +no)), goals: c })), events, xev, xi, squad: [...new Set(xi.concat(ins.map(i => i[1])))].sort((a, b) => a - b), captain: cap == null ? null : cap, assists: [] };
+}
+async function resultSync(env, id, teams, all, games, today, write) {
+const team = teams[id], tid = id === "kb" ? IFA_KB : team.ifa, res = teamRes(id, all);
+const vid = voleId(id, team);
+const fin = vid ? await voleGames(vid, tid) : ifaFinished(games || []);
+const plan = resultPlan(id, team, res, fin);
+const yday = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
+for (const p of plan) {
+const x = res["r" + p.r] || {};
+let rec = { us: p.g.us, them: p.g.them, date: p.g.date, scorers: x.scorers || [] };
+if (!vid && p.g.gid > 0) {
+try { const r = await fetch("https://www.football.org.il/leagues/games/game/?game_id=" + p.g.gid, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } }); if (r.ok) { const d = ifaGameRec(await r.text(), p.g, team.roster); if (d) { const sum = d.events.filter(e => e.side === "us").length; if (sum === p.g.us) Object.assign(rec, d); } } } catch (e) { console.error("ifa game " + p.g.gid + ": " + e.message); }
+}
+p.rec = rec; p.push = p.g.date >= yday;
+if (!write) continue;
+await fsPatch(env, p.key, rec);
+if (p.push) {
+const oAr = (team.oppAr || {})[p.o] || p.o, tp = (id === "kb" ? "" : id + "_") + "result_";
+await sendAll(env, [
+{ topic: tp + "he", ttl: TTL.result, title: `🏁 סיום · ${team.he || ""}`, body: `צעירי טירה ${p.g.us} – ${p.g.them} ${p.o}` },
+{ topic: tp + "ar", ttl: TTL.result, title: `🏁 نهاية المباراة · ${team.ar || ""}`, body: `شباب الطيرة ${p.g.us} – ${p.g.them} ${oAr}` }]);
+}
+}
+if (write && plan.length) console.log("results", id, JSON.stringify(plan.map(p => [p.key, p.g.us + "-" + p.g.them])));
+return { id, finished: fin, plan: plan.map(({ key, o, g, rec, push }) => ({ key, o, us: g.us, them: g.them, date: g.date, push, scorers: rec ? rec.scorers.length : 0 })) };
+}
+
 // football.org.il answers 403 to the cron, so the sync rides on the app's own visits: every app open
 // asks /table, and that request checks the next team whose last check is over 20 minutes old (06:00-22:59).
 async function ifaDue(env) {
@@ -333,7 +434,8 @@ async function ifaDue(env) {
     for (const [id] of list) {
       if (await cache.match(mark(id))) continue;
       await cache.put(mark(id), new Response("1", { headers: { "Cache-Control": "public, max-age=1200" } }));
-      await ifaSync(env, id, teams, await loadResults(), n.date, true);
+      const results = await loadResults(), sync = await ifaSync(env, id, teams, results, n.date, true);
+      await resultSync(env, id, teams, results, sync.games, n.date, true);
       return;
     }
   } catch (e) { console.error("ifa sync: " + String(e.message || e)); }
@@ -348,6 +450,7 @@ export default {
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
+      if (dry === "results") { const id = tq.get("team") || "kb"; const n = ilAt(Date.now()); const [teams, all] = await Promise.all([loadSite(), loadResults()]); if (!teams[id]) return json({ error: "team", teams: Object.keys(teams) }, 400); try { const tid = id === "kb" ? IFA_KB : teams[id].ifa; const games = voleId(id, teams[id]) ? [] : await ifaGames(tid); return json({ dry, today: n.date, ...(await resultSync(env, id, teams, all, games, n.date, false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (dry === "ifa") { const id = tq.get("team") || "kb"; const n = ilAt(Date.now()); const [teams, all] = await Promise.all([loadSite(), loadResults()]); if (!teams[id]) return json({ error: "team", teams: Object.keys(teams) }, 400); try { return json({ dry, today: n.date, ...(await ifaSync(env, id, teams, all, n.date, false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (dry === "game" || dry === "training" || /^\d{2}:\d{2}$/.test(dry || "")) { const n = ilAt(Date.now()); const tick = dry === "game" ? "07:00" : dry === "training" ? "*" : q15(dry); return json({ dry, today: n.date, now: n.tick, tick, msgs: await reminderMsgs(tick, n.date) }); }
       return json({ ok: true, service: "tira-push" });
