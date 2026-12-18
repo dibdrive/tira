@@ -8,6 +8,7 @@
 //     11:00 for trainings from 13:00 on and 2 hours before earlier ones (not before 06:00).
 //   One-off trainings live in _train.extra [{date:"YYYY-MM-DD",time,place,remind}], weekly ones in _train.slots.
 // - GET /?dry=game|training|HH:MM  -> shows what would be sent today (nothing is sent)
+// - Cron also syncs league game dates/times from football.org.il (see "game times" below); GET /?dry=ifa&team=kb previews it
 // Secret FIREBASE_SA = full JSON of a Firebase service-account key (Settings > Variables and Secrets).
 const PROJECT = "tira-kids";
 const ADMIN = "dibdrive";
@@ -19,7 +20,7 @@ const TTL = { live: 7200, result: 7200, ann: 86400, remind: 21600 };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "86400" };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 const okTokens = new Map();
-let fcmTok = null, fcmExp = 0;
+const gTok = {}; // OAuth tokens by scope: {tok, exp}
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const b64uStr = s => b64u(new TextEncoder().encode(s));
 async function sha(s) { return b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))); }
@@ -107,8 +108,9 @@ async function isAdmin(tok) {
   return true;
 }
 
-async function accessToken(env) {
-  if (fcmTok && fcmExp > Date.now() + 60000) return fcmTok;
+const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging", FS_SCOPE = "https://www.googleapis.com/auth/datastore";
+async function accessToken(env, scope = FCM_SCOPE) {
+  if (gTok[scope] && gTok[scope].exp > Date.now() + 60000) return gTok[scope].tok;
   let sa; try { sa = JSON.parse(env.FIREBASE_SA || "{}"); } catch { throw new Error("FIREBASE_SA is not valid JSON (len " + String(env.FIREBASE_SA || "").length + ")"); }
   if (!sa.client_email || !sa.private_key) throw new Error("FIREBASE_SA secret is missing");
   const pem = sa.private_key.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
@@ -116,15 +118,15 @@ async function accessToken(env) {
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const now = Math.floor(Date.now() / 1000);
   const unsigned = b64uStr(JSON.stringify({ alg: "RS256", typ: "JWT" })) + "." + b64uStr(JSON.stringify({
-    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    iss: sa.client_email, scope,
     aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 }));
   const sig = b64u(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned)));
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: unsigned + "." + sig }) });
   const j = await r.json();
   if (!j.access_token) throw new Error("google token error: " + (j.error || "") + " " + (j.error_description || ""));
-  fcmTok = j.access_token; fcmExp = Date.now() + (j.expires_in || 3600) * 1000;
-  return fcmTok;
+  gTok[scope] = { tok: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  return j.access_token;
 }
 
 async function sendAll(env, msgs) {
@@ -185,8 +187,8 @@ const trainRemindAt = s => { if (s.remind) return q15(s.remind); const m = /^(\d
 const ilNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour }; };
 
 // tick: "HH:MM" quarter hour, or "*" = every training reminder of the day (dry run)
-async function reminderMsgs(tick, today) {
-  const [teams, all] = await Promise.all([loadSite(), loadResults()]);
+async function reminderMsgs(tick, today, pre) {
+  const [teams, all] = pre || await Promise.all([loadSite(), loadResults()]);
   const msgs = [];
   for (const id in teams) {
     const pre = id === "kb" ? "" : id + "__", res = {};
@@ -238,14 +240,115 @@ function teamReminder(tick, today, id, team, res) {
   return msgs;
 }
 
+
+// ---------- game times from the Israel Football Association ----------
+// The cron checks one team every quarter hour (all teams about every 75 min, 06:00-22:59) on its
+// football.org.il team page. When the IFA date or time of a league game changes, it writes the new
+// value to Firestore results/<key> and keeps what it saw in ifaDate/ifaTime. A manual edit on the
+// site stays until the IFA itself changes that game again (the latest change wins).
+// Games in the next 10 days also get a push ("remind" topic).
+// GET /?dry=ifa&team=kb -> what was read from the IFA page and what would change (nothing is written)
+const IFA_SEASON = 28, IFA_KB = 3840;
+const ifaTeams = teams => Object.entries(teams).map(([id, t]) => [id, id === "kb" ? IFA_KB : t.ifa]).filter(([, n]) => n);
+const norm = s => String(s || "").replace(/["'״׳`.\-–,()]/g, "").replace(/\s+/g, " ").trim();
+async function ifaGames(tid) {
+  const r = await fetch(`https://www.football.org.il/team-details/?team_id=${tid}&season_id=${IFA_SEASON}`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } });
+  if (!r.ok) throw new Error("ifa " + r.status);
+  const html = (await r.text()).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  const out = [];
+  for (const part of html.split(/class=["'][^"']*table_row/).slice(1)) {
+    const chunk = part.slice(0, 4000), f = {};
+    for (const m of chunk.matchAll(/sr-only['"]?>\s*([^<]+?)\s*<\/span>\s*([^<]*)/g)) f[m[1].trim()] = m[2].trim();
+    const text = chunk.replace(/<script[\s\S]*?<\/script>/g, " ").replace(/<[^>]+>/g, " | ").replace(/\s+/g, " ");
+    const d = (f["תאריך"] || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/) || text.match(/(\d{1,2})\/(\d{1,2})\/(20\d{2})/);
+    if (!d) continue;
+    const tm = (f["שעה"] || "").match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) || text.replace(/\d{1,2}\/\d{1,2}\/\d{2,4}/g, "").match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+    const rm = (f["מחזור"] || "").match(/(\d+)/) || text.match(/מחזור\s*\|?\s*(\d+)/), rd = rm ? +rm[1] : 0;
+    const y = d[3].length === 2 ? "20" + d[3] : d[3];
+    out.push({ date: `${y}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}`, time: tm && tm[0] !== "00:00" ? `${tm[1].padStart(2, "0")}:${tm[2]}` : "", round: rd, venue: (f["אצטדיון"] || "").trim(), text: norm(text) });
+  }
+  return out;
+}
+// changes for one team: [{key, r, o, date, time, prev:{date,time}, set:{...}, notify}]
+function ifaPlan(id, team, res, games, today) {
+  const pre = id === "kb" ? "" : id + "__", plan = [];
+  const lim = new Date(Date.parse(today + "T12:00:00Z") + 10 * 864e5).toISOString().slice(0, 10);
+  for (const [r, d, o, h, tm] of team.fix || []) {
+    const key = "r" + r, x = res[key] || {};
+    if (x.us != null && x.them != null) continue;
+    const on = norm(o);
+    const cand = games.filter(g => on && g.text.includes(on));
+    const g = cand.find(g => g.round === r) || (cand.length === 1 && !cand[0].round ? cand[0] : null);
+    if (!g || g.date < today || (g.date === today && g.time && g.time <= ilAt(Date.now()).tick)) continue; // skip games already played
+    const curDate = x.date || isoFromDmy(d), curTime = x.time || tm || "";
+    const set = {};
+    if (g.date !== (x.ifaDate || "")) { set.ifaDate = g.date; if (g.date !== curDate) set.date = g.date; }
+    if (g.time && g.time !== (x.ifaTime || "")) { set.ifaTime = g.time; if (g.time !== curTime) set.time = g.time; }
+    if (!Object.keys(set).length) continue;
+    const changed = "date" in set || "time" in set;
+    plan.push({ key: pre + key, r, o, date: set.date || curDate, time: set.time || curTime, prev: { date: curDate, time: curTime }, set, notify: changed && (set.date || curDate) <= lim, newTime: !curTime });
+  }
+  return plan;
+}
+async function fsPatch(env, key, set) {
+  const at = await accessToken(env, FS_SCOPE);
+  const mask = Object.keys(set).map(k => "updateMask.fieldPaths=" + k).join("&");
+  const fields = {}; for (const k in set) fields[k] = { stringValue: String(set[k]) };
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}?${mask}`, { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ fields }) });
+  if (!r.ok) throw new Error("firestore " + r.status + " " + (await r.text()).slice(0, 200));
+}
+function ifaPushes(id, team, p) {
+  const tp = (id === "kb" ? "" : id + "_") + "remind_", oppAr = team.oppAr || {};
+  const DAY_HE = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"], DAY_AR = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const dt = new Date(p.date + "T12:00:00Z"), dow = dt.getUTCDay(), dm = `${p.date.slice(8)}/${p.date.slice(5, 7)}`;
+  const heT = p.newTime ? "🕐 נקבעה שעה למשחק" : "🕐 עדכון במועד המשחק", arT = p.newTime ? "🕐 تحدّد موعد المباراة" : "🕐 تعديل في موعد المباراة";
+  const ttl = Math.max(3600, Math.min(86400, Math.floor((Date.parse(p.date + "T20:00:00Z") - Date.now()) / 1000)));
+  return [
+    { topic: tp + "he", ttl, title: `${heT} · ${team.he || ""}`, body: `צעירי טירה מול ${p.o} · יום ${DAY_HE[dow]} ${dm}${p.time ? " · " + p.time : ""}` },
+    { topic: tp + "ar", ttl, title: `${arT} · ${team.ar || ""}`, body: `شباب الطيرة ضد ${oppAr[p.o] || p.o} · ${DAY_AR[dow]} ${dm}${p.time ? " · " + p.time : ""}` },
+  ];
+}
+function teamRes(id, all) { const pre = id === "kb" ? "" : id + "__", res = {}; for (const k in all) { if (id === "kb" ? !k.includes("__") : k.startsWith(pre)) res[k.slice(pre.length)] = all[k]; } return res; }
+async function ifaSync(env, id, teams, all, today, write) {
+  const tid = id === "kb" ? IFA_KB : (teams[id] || {}).ifa;
+  if (!tid) return { id, error: "no ifa id" };
+  const games = await ifaGames(tid);
+  const plan = ifaPlan(id, teams[id], teamRes(id, all), games, today);
+  if (write) {
+    for (const p of plan) await fsPatch(env, p.key, p.set);
+    const msgs = plan.filter(p => p.notify).flatMap(p => ifaPushes(id, teams[id], p));
+    if (msgs.length) await sendAll(env, msgs);
+    if (plan.length) console.log("ifa", id, JSON.stringify(plan.map(p => [p.key, p.set])));
+  }
+  return { id, ifa: tid, games: games.map(({ text, ...g }) => g), plan };
+}
+// football.org.il answers 403 to the cron, so the sync rides on the app's own visits: every app open
+// asks /table, and that request checks the next team whose last check is over 20 minutes old (06:00-22:59).
+async function ifaDue(env) {
+  try {
+    const n = ilAt(Date.now()), hh = +n.tick.slice(0, 2);
+    if (hh < 6 || hh > 22) return;
+    const cache = caches.default, mark = id => new Request("https://push.dibdrive.com/ifasync/" + id);
+    const teams = await loadSite(), list = ifaTeams(teams);
+    for (const [id] of list) {
+      if (await cache.match(mark(id))) continue;
+      await cache.put(mark(id), new Response("1", { headers: { "Cache-Control": "public, max-age=1200" } }));
+      await ifaSync(env, id, teams, await loadResults(), n.date, true);
+      return;
+    }
+  } catch (e) { console.error("ifa sync: " + String(e.message || e)); }
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method === "GET") {
       const tq = new URL(req.url).searchParams;
+      if (new URL(req.url).pathname === "/table") ctx.waitUntil(ifaDue(env));
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
+      if (dry === "ifa") { const id = tq.get("team") || "kb"; const n = ilAt(Date.now()); const [teams, all] = await Promise.all([loadSite(), loadResults()]); if (!teams[id]) return json({ error: "team", teams: Object.keys(teams) }, 400); try { return json({ dry, today: n.date, ...(await ifaSync(env, id, teams, all, n.date, false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (dry === "game" || dry === "training" || /^\d{2}:\d{2}$/.test(dry || "")) { const n = ilAt(Date.now()); const tick = dry === "game" ? "07:00" : dry === "training" ? "*" : q15(dry); return json({ dry, today: n.date, now: n.tick, tick, msgs: await reminderMsgs(tick, n.date) }); }
       return json({ ok: true, service: "tira-push" });
     }
@@ -267,7 +370,8 @@ export default {
   },
   async scheduled(event, env, ctx) {
     const n = ilAt(event.scheduledTime || Date.now());
-    const msgs = await reminderMsgs(n.tick, n.date);
+    const pre = await Promise.all([loadSite(), loadResults()]);
+    const msgs = await reminderMsgs(n.tick, n.date, pre);
     if (msgs.length) console.log("reminder", n.date, n.tick, msgs.length + " msgs");
     if (msgs.length) await sendAll(env, msgs);
   },
