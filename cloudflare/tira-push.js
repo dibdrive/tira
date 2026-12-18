@@ -423,9 +423,9 @@ if (write && plan.length) console.log("results", id, JSON.stringify(plan.map(p =
 return { id, finished: fin, plan: plan.map(({ key, o, g, rec, push }) => ({ key, o, us: g.us, them: g.them, date: g.date, push, scorers: rec ? rec.scorers.length : 0 })) };
 }
 
-// football.org.il answers 403 to the cron, so the sync rides on the app's own visits: every app open
-// asks /table, and that request checks the next team whose last check is over 20 minutes old (06:00-22:59).
-async function ifaDue(env) {
+// football.org.il answers 403 to the cron, so the sync rides on requests to /table: every app open, plus the home router
+// (GL-MT6000 crontab, every 4 min). Each request and that request checks the next team whose last check is over 20 minutes old (06:00-22:59).
+async function ifaDue(env, colo) {
   try {
     const n = ilAt(Date.now()), hh = +n.tick.slice(0, 2);
     if (hh < 6 || hh > 22) return;
@@ -438,7 +438,7 @@ async function ifaDue(env) {
       await resultSync(env, id, teams, results, sync.games, n.date, true);
       return;
     }
-  } catch (e) { console.error("ifa sync: " + String(e.message || e)); }
+  } catch (e) { console.error("ifa sync (" + colo + "): " + String(e.message || e)); }
 }
 
 export default {
@@ -446,7 +446,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method === "GET") {
       const tq = new URL(req.url).searchParams;
-      if (new URL(req.url).pathname === "/table") ctx.waitUntil(ifaDue(env));
+      if (new URL(req.url).pathname === "/table") ctx.waitUntil(ifaDue(env, (req.cf || {}).colo + " ua=" + (req.headers.get("user-agent") || "").slice(0, 20)));
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
