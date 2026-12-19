@@ -1488,7 +1488,7 @@ async function loadLeagueTable(){
   const KEY="tira-ltable-"+LT.key;
   try{const c=JSON.parse(localStorage.getItem(KEY)||"null");if(c&&c.rows){box.innerHTML=ltableHtml(c);box.hidden=false}}catch(e){}
   for(const u of ["https://push.dibdrive.com/table?","https://tira-push.dib-arkan.workers.dev/table?"]){
-    try{const r=await fetch(u+LT.q);if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
+    try{const r=await fetch(u+LT.q+"&t="+Date.now(),{cache:"no-store"});if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
       box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){}
   }
 }
@@ -1496,6 +1496,9 @@ loadLeagueTable();
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")loadLeagueTable()});
 /* refresh the league table every 5 min while the app is open, and soon after a new final score comes in */
 setInterval(()=>{if(document.visibilityState==="visible")loadLeagueTable()},5*60*1000);
+/* the Android/iOS app does not always fire visibilitychange when it comes back from the background */
+window.addEventListener("focus",()=>loadLeagueTable());window.addEventListener("pageshow",()=>loadLeagueTable());
+try{if(window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App)window.Capacitor.Plugins.App.addListener("resume",()=>loadLeagueTable())}catch(e){}
 let finSeen=null;
 function tableOnResults(){const n=Object.values(results).filter(x=>x&&x.us!=null&&x.them!=null&&!(x.live&&x.live.st&&x.live.st!=="FT")).length;if(finSeen!=null&&n>finSeen){setTimeout(loadLeagueTable,2*60*1000);setTimeout(loadLeagueTable,10*60*1000);setTimeout(loadLeagueTable,20*60*1000)}finSeen=n}
 function renderExtras(){if(IFA_LEAGUE){try{const c=JSON.parse(localStorage.getItem("tira-ltable-"+LT.key)||"null"),b=document.getElementById("ltable");if(c&&c.rows&&b){b.innerHTML=ltableHtml(c);b.hidden=false}}catch(e){}}renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
