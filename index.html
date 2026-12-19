@@ -1494,6 +1494,10 @@ async function loadLeagueTable(){
 }
 loadLeagueTable();
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")loadLeagueTable()});
+/* refresh the league table every 5 min while the app is open, and soon after a new final score comes in */
+setInterval(()=>{if(document.visibilityState==="visible")loadLeagueTable()},5*60*1000);
+let finSeen=null;
+function tableOnResults(){const n=Object.values(results).filter(x=>x&&x.us!=null&&x.them!=null&&!(x.live&&x.live.st&&x.live.st!=="FT")).length;if(finSeen!=null&&n>finSeen){setTimeout(loadLeagueTable,2*60*1000);setTimeout(loadLeagueTable,10*60*1000);setTimeout(loadLeagueTable,20*60*1000)}finSeen=n}
 function renderExtras(){if(IFA_LEAGUE){try{const c=JSON.parse(localStorage.getItem("tira-ltable-"+LT.key)||"null"),b=document.getElementById("ltable");if(c&&c.rows&&b){b.innerHTML=ltableHtml(c);b.hidden=false}}catch(e){}}renderAnn();renderTrain();renderPrefs();renderNet();const nb=document.getElementById("netBar");if(nb)nb.textContent=t("netOff")}
 
 // ===== History vs opponent =====
@@ -1666,7 +1670,7 @@ try{
     const pre=TEAM+"__";
     snap.docs.forEach(d=>{const v=d.data();if(!v)return;if(TEAM==="kb"){if(!d.id.includes("__"))next[d.id]=v}else if(d.id.startsWith(pre))next[d.id.slice(pre.length)]=v});
     booted=true;
-    results=next;lsSave();
+    results=next;lsSave();tableOnResults();
     renderRoster();renderStats();renderScorers();if(openKey==null)renderGames();renderLive();if(!document.activeElement||!document.activeElement.closest("#annSec,#trainSec"))renderExtras();
     if(syncKey==="loading")setSync("");
   },()=>setSync("offline"));
