@@ -28,7 +28,7 @@ async function sha(s) { return b64u(await crypto.subtle.digest("SHA-256", new Te
 
 // Site admins who sign in with Google send their Firebase ID token. The token counts as admin
 // only if Firestore lets it write the probe doc, so the Firestore rules are the one list of admins.
-// League table from the Israel Football Association site (football.org.il), cached for 15 minutes.
+// League table from the Israel Football Association site (football.org.il), cached for 5 minutes.
 // GET /table?ifa=<league_id>[&s=<season_id>] -> {rows:[{pos,team,tid,p,w,d,l,gf,ga,pts}], at}
 async function ifaTable(league, season, ctx) {
   const cache = caches.default, key = new Request("https://push.dibdrive.com/table?ifa=" + league + "&s=" + season);
@@ -49,12 +49,12 @@ async function ifaTable(league, season, ctx) {
     rows.push({ pos: +f["מיקום"] || rows.length + 1, team: f["קבוצה"], tid, p: +f["משחקים"] || 0, w: +f["ניצחונות"] || 0, d: +f["תיקו"] || 0, l: +f["הפסדים"] || 0, gf: g[1] || 0, ga: g[0] || 0, pts: +f["נקודות"] || 0 });
   }
   if (!rows.length) return json({ error: "no rows" }, 502);
-  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
   if (ctx) ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
 
-// League table from vole.one.co.il (ONE), same shape as ifaTable, cached for 15 minutes.
+// League table from vole.one.co.il (ONE), same shape as ifaTable, cached for 5 minutes.
 // GET /table?vole=<league_id>
 async function voleTable(league, ctx) {
   const cache = caches.default, key = new Request("https://push.dibdrive.com/table?vole=" + league);
@@ -68,7 +68,7 @@ async function voleTable(league, ctx) {
   const teams = ((j.standings || [])[0] || {}).teams || [];
   const rows = teams.map((t, i) => { const s = t.stats || {}, g = s.goals || {}; return { pos: i + 1, team: (t.one || {}).name || "", tid: 0, p: s.games || 0, w: s.wins || 0, d: s.draws || 0, l: s.losses || 0, gf: g.for || 0, ga: g.against || 0, pts: s.points || 0 }; }).filter(r => r.team);
   if (!rows.length) return json({ error: "no rows" }, 502);
-  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=900" } });
+  const res = new Response(JSON.stringify({ rows, at: Date.now() }), { headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "public, max-age=300" } });
   if (ctx) ctx.waitUntil(cache.put(key, res.clone()));
   return res;
 }
