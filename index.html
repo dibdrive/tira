@@ -1487,10 +1487,13 @@ async function loadLeagueTable(){
   const box=document.getElementById("ltable");if(!box||!IFA_LEAGUE)return;
   const KEY="tira-ltable-"+LT.key;
   try{const c=JSON.parse(localStorage.getItem(KEY)||"null");if(c&&c.rows){box.innerHTML=ltableHtml(c);box.hidden=false}}catch(e){}
+  const errs=[];
   for(const u of ["https://push.dibdrive.com/table?","https://tira-push.dib-arkan.workers.dev/table?"]){
-    try{const r=await fetch(u+LT.q+"&t="+Date.now(),{cache:"no-store"});if(!r.ok)continue;const d=await r.json();if(!d.rows||!d.rows.length)continue;
-      box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){}
+    try{const r=await fetch(u+LT.q+"&t="+Date.now(),{cache:"no-store"});if(!r.ok){errs.push(r.status);continue}const d=await r.json();if(!d.rows||!d.rows.length){errs.push("empty");continue}
+      box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){errs.push(String(e&&e.message||e).slice(0,40))}
   }
+  /* could not refresh: say so next to the time, so an old table is not taken for a current one */
+  const sm=box.querySelector("h3 small");if(sm&&errs.length)sm.textContent+=" · ⚠ "+errs.join(" / ");
 }
 loadLeagueTable();
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")loadLeagueTable()});
