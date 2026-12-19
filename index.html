@@ -1480,7 +1480,7 @@ const IFA_LEAGUE=LT&&LT.key;
 function ltableHtml(d){
   const ar=LANG==="ar",H=ar?["#","الفريق","لعب","ف","ت","خ","أهداف","نقاط"]:["#","קבוצה","מש׳","נצ׳","ת׳","הפ׳","שערים","נק׳"];
   const clean=n=>String(n).replace(/\s*"צו פיוס"\s*/g,"").replace(/^מועדון כדורגל צעירי טירה$/,t("team"));
-  const when=d.at?new Date(d.at).toLocaleTimeString(ar?"ar":"he-IL",{hour:"2-digit",minute:"2-digit"}):"";
+  const when=d.at?new Date(d.at).toLocaleTimeString(ar?"ar":"he-IL",{hour:"2-digit",minute:"2-digit",hour12:false,timeZone:"Asia/Jerusalem"}):"";
   return `<h3>${ar?"📊 جدول الدوري":"📊 טבלת הליגה"}<small>${LT&&LT.src==="vole"?(ar?"من موقع ONE":"מאתר ONE"):(ar?"من موقع الاتحاد":"מאתר ההתאחדות")}${when?" · "+when:""}</small></h3><table><thead><tr>${H.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${d.rows.map(r=>`<tr class="${(r.tid&&r.tid===(TD&&TD.ifa))||/צעירי\s*טירה/.test(r.team)?"me":""}"><td>${r.pos}</td><td class="tn">${esc(clean(r.team))}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td dir="ltr">${r.gf}:${r.ga}</td><td class="pts">${r.pts}</td></tr>`).join("")}</tbody></table>`;
 }
 async function loadLeagueTable(){
