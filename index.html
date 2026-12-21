@@ -436,10 +436,13 @@ html.nonums .pl .no,html.nonums .pchip b,html.nonums .pnb,html.nonums .pno{displ
 const T = "מ.כ. צעירי טירה";
 /* a team with "hidden":true in teams.js is left out of the picker and opens only via an explicit ?t= link (until its coach is set up) */
 const SHOWN=Object.keys(window.TEAMS||{kb:1}).filter(id=>!(window.TEAMS||{})[id]||!window.TEAMS[id].hidden);
-const TEAM=(window.TEAMS&&window.TEAMS[window.TEAM]&&(!window.TEAMS[window.TEAM].hidden||/[?&]t=/.test(location.search)))?window.TEAM:"kb",TD=TEAM==="kb"?null:window.TEAMS[TEAM],NUMS=!TD||TD.nums!==false;
+let TEAM=(window.TEAMS&&window.TEAMS[window.TEAM]&&(!window.TEAMS[window.TEAM].hidden||/[?&]t=/.test(location.search)))?window.TEAM:"kb",TD=TEAM==="kb"?null:window.TEAMS[TEAM],NUMS=!TD||TD.nums!==false;
 if(!NUMS)document.documentElement.classList.add("nonums");
-const EXT=!!(TD&&TD.ext); /* team keeps cards + substitutions (teams.js "ext":true) */
+let EXT=!!(TD&&TD.ext); /* team keeps cards + substitutions (teams.js "ext":true) */
 const DK=k=>TEAM==="kb"?k:TEAM+"__"+k; /* Firestore doc id: ילדים ב׳ keeps plain ids, other teams are prefixed */
+/* the ילדים ב׳ (kb) data below is read first and kept in KBD; setTeamData() then fills the same holders for the team shown,
+   so switching teams needs no page reload */
+const TD0=TD;TD=null;
 const FIX = (TD?TD.fix:[
  [1,"18/10/26","שמשון בני טייבה",1,"19:30","14/10/26"],[2,"28/10/26","איחוד בני בקה",0,"","17/10/26"],
  [3,"31/10/26","בית\"ר כ\"ס שלומי",1,"","28/10/26"],[4,"14/11/26","הפועל עליה כפר סבא 2",0,"","31/10/26"],
@@ -463,6 +466,15 @@ const ROSTER=TD?TD.roster:[[1,"כרים עתילי","שוער"],[2,"חמזה פ�
 const AR_NAMES=TD?TD.arNames:{1:"كريم عتيلي",2:"حمزة فضيلة",4:"نديم منصور",5:"إبراهيم ناصر",7:"محمد عبد الحي",8:"يوسف بشارة",9:"محمد عبد الحي",10:"زهير ناصر",11:"آدم سلطان",12:"كرم كوري",14:"عبد الفتاح فضيلة",15:"أيهم رابي",17:"محمد ياسين",19:"سند شتيوي",20:"صبحي سلطان",21:"كريم ناصر",30:"زين الدين بشارة",41:"نصر دعاس",80:"عبد الرحيم خاسكية",99:"يوسف عبد الحي"};
 const OPP_AR=TD?TD.oppAr:{"שמשון בני טייבה":"شمشون أبناء الطيبة","איחוד בני בקה":"اتحاد أبناء باقة","בית\"ר כ\"ס שלומי":"بيتار كفار سابا شلومي","הפועל עליה כפר סבא 2":"هبوعيل عاليا كفار سابا 2","מ.כ. טייבה":"م.ك. الطيبة","מ.כ. בני רעננה":"م.ك. أبناء رعنانا","בני הרצליה":"أبناء هرتسليا","מ.כ.ע אריאל 2":"م.ك.ع أريئيل 2","מ.ס. טירה":"م.س الطيرة","הפועל חדרה מערב":"هبوعيل الخضيرة الغربية","הפועל אורנית":"هبوعيل أورانيت","מכבי השרון נתניה":"مكابي هشارون نتانيا","מ.ס. איחוד דרום השרון מערב":"م.س اتحاد جنوب الشارون الغربي","מ.ס. קדימה צורן 2":"م.س كديما تسوران 2","הפועל כפר קאסם שועאע 2":"هبوعيل كفر قاسم شعاع 2","הפועל כפר סבא מערב":"هبوعيل كفار سابا الغربية","הפועל כפ״ס אור":"هبوعيل كفار سابا أور"};
 const TOWN=TD?TD.town:{"שמשון בני טייבה":["טייבה","الطيبة"],"איחוד בני בקה":["באקה אל גרביה","باقة الغربية"],"בית\"ר כ\"ס שלומי":["כפר סבא","كفار سابا"],"הפועל עליה כפר סבא 2":["כפר סבא","كفار سابا"],"מ.כ. טייבה":["טייבה","الطيبة"],"מ.כ. בני רעננה":["רעננה","رعنانا"],"בני הרצליה":["הרצליה","هرتسليا"],"מ.כ.ע אריאל 2":["אריאל","أريئيل"],"מ.ס. טירה":["טירה","الطيرة"],"הפועל חדרה מערב":["חדרה","الخضيرة"],"הפועל אורנית":["אורנית","أورانيت"],"מכבי השרון נתניה":["נתניה","نتانيا"],"מ.ס. קדימה צורן 2":["קדימה צורן","كديما تسوران"],"הפועל כפר קאסם שועאע 2":["כפר קאסם","كفر قاسم"],"הפועל כפר סבא מערב":["כפר סבא","كفار سابا"],"הפועל כפ״ס אור":["כפר סבא","كفار سابا"]};
+const mapFix=([r,d,o,h,tm,od])=>{const pd=s=>{const [dd,mm,yy]=s.split("/").map(Number);return new Date(2000+yy,mm-1,dd)};return {key:"r"+r,comp:"league",r,o,home:!!h,date:pd(d),time:tm||"",orig:od?pd(od):null}};
+const KBD={fix:FIX.map(g=>({...g})),photo:{...PHOTO},roster:ROSTER.slice(),arNames:{...AR_NAMES},oppAr:{...OPP_AR},town:{...TOWN}};
+TD=TD0;
+const fillObj=(o,src)=>{for(const k of Object.keys(o))delete o[k];Object.assign(o,src||{})};
+function setTeamData(){
+  const d=TD?{fix:(TD.fix||[]).map(mapFix),photo:TD.photo,roster:TD.roster||[],arNames:TD.arNames,oppAr:TD.oppAr,town:TD.town}:KBD;
+  FIX.length=0;FIX.push(...d.fix.map(g=>({...g})));fillObj(PHOTO,d.photo);ROSTER.length=0;ROSTER.push(...d.roster);fillObj(AR_NAMES,d.arNames);fillObj(OPP_AR,d.oppAr);fillObj(TOWN,d.town);
+}
+setTeamData();
 const HOME_VENUE="אצטדיון טירה";
 
 // ===== Language =====
@@ -581,12 +593,14 @@ function trUI(root){
 new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes)trUI(n)}).observe(document.body,{childList:true,subtree:true});
 {const _c=window.confirm.bind(window),_a=window.alert.bind(window);window.confirm=m=>_c(trS(String(m)));window.alert=m=>_a(trS(String(m)))}
 
-if(TD&&TD.s)for(const l of ["he","ar"])Object.assign(S[l],TD.s[l]||{});
+const S_BASE={he:{...S.he},ar:{...S.ar}};
+function setTeamStrings(){for(const l of ["he","ar"]){fillObj(S[l],S_BASE[l]);if(TD&&TD.s)Object.assign(S[l],TD.s[l]||{})}}
+setTeamStrings();
 const teamLabel=(id,l)=>{const m=(window.TEAMS||{})[id];return m?(m[l||LANG]||m.he):""};
 const t=(k,...a)=>{const v=S[LANG][k]??S.he[k];return typeof v==="function"?v(...a):v};
 const pName=no=>{const p=ROSTER.find(r=>r[0]===no);if(!p)return "";return LANG==="ar"&&AR_NAMES[no]?AR_NAMES[no]:p[1]};
 /* Arabic opponent name: this team's list, any other team's list, or the name typed for a game added in the app */
-const OPP_AR_ALL=Object.assign({},...Object.values(window.TEAMS||{}).map(x=>(x&&x.oppAr)||{}),OPP_AR);
+const OPP_AR_ALL=Object.assign({},...Object.values(window.TEAMS||{}).map(x=>(x&&x.oppAr)||{}),KBD.oppAr);
 const oppArTyped=o=>{for(const k in results){const v=results[k];if(v&&v.opponent===o&&v.opponentAr)return v.opponentAr}return ""};
 const oName=o=>LANG==="ar"&&(OPP_AR_ALL[o]||oppArTyped(o))||o;
 const dispName=n=>{const m=String(n||"").match(/^(.*?)\s*\((\d+)\)\s*$/);if(m&&ROSTER.some(r=>r[0]===+m[2]))return NUMS?`${pName(+m[2])} (${m[2]})`:pName(+m[2]);return n};
@@ -597,7 +611,7 @@ let results = {};
 let openKey = null, draft = null, db = null, booted = false, canEdit = false, coachTeam = null;
 /* a coach (Firestore rules: email → team) manages only his own team: games, live, results, photos, trainings, announcements */
 const canTA=()=>canEdit||coachTeam===TEAM;
-const LS = "tzeirei-tira-2627-v2"+(TEAM==="kb"?"":"-"+TEAM);
+let LS = "tzeirei-tira-2627-v2"+(TEAM==="kb"?"":"-"+TEAM);
 function lsLoad(){try{return JSON.parse(localStorage.getItem(LS)||"{}")}catch(e){return {}}}
 function lsSave(){try{localStorage.setItem(LS,JSON.stringify(results))}catch(e){}}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -657,7 +671,7 @@ function renderStatic(){
   const tp=document.getElementById("teamPick");
   const tl=SHOWN.includes(TEAM)?SHOWN:[...SHOWN,TEAM];if(tp)tp.hidden=tl.length<2;
   if(tp)tp.innerHTML=tl.map(id=>`<a href="?t=${id}" data-team="${id}"${id===TEAM?' aria-current="true"':""}>${esc(teamLabel(id)||"ילדים ב׳")}</a>`).join("");
-  if(TD&&TD.table){const tb=document.querySelector('[data-t="tableBtn"]');if(tb)tb.href=TD.table}
+  {const tb=document.querySelector('[data-t="tableBtn"]');if(tb){if(!tb.dataset.href0)tb.dataset.href0=tb.getAttribute("href")||"";tb.href=(TD&&TD.table)||tb.dataset.href0}}
 }
 function renderStats(){
   const s=tally(false);
@@ -698,7 +712,7 @@ function renderScorers(){
   if(!list.length){el.innerHTML=`<p class="empty">${t("noScorers")}</p>`;return}
   rankTable("scorers",list);
 }
-const STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat([{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
+let STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat([{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
 function renderStaff(){const el=document.getElementById("staff");if(!el)return;el.innerHTML=STAFF.map(s=>`<div class="sp"><img src="https://www.football.org.il/ImageServer/GetImage.ashx?type=2&id=${s.img}&width=200&height=190" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div><b>${esc(LANG==="ar"?s.ar:s.he)}</b><span>${t(s.role)}</span></div></div>`).join("")}
 function renderRoster(){
   renderStaff();
@@ -1055,7 +1069,7 @@ const HALF=40, BREAK=10;
 // Game format per team: length of each period in minutes, and the break between periods.
 // ילדים ג׳ and טרום א׳ play 3 periods (30/30/20) with 5-minute breaks; the others play 2 halves of HALF.
 const FORMATS={kc:{p:[30,30,20],brk:5},pa:{p:[30,30,20],brk:5},pa2:{p:[30,30,20],brk:5}};
-const PER=(FORMATS[TEAM]||{}).p||[HALF,HALF], BRK=(FORMATS[TEAM]||{}).brk||BREAK, NP=PER.length;
+let PER=(FORMATS[TEAM]||{}).p||[HALF,HALF], BRK=(FORMATS[TEAM]||{}).brk||BREAK, NP=PER.length;
 const cumMin=i=>PER.slice(0,Math.max(0,i)).reduce((a,b)=>a+b,0);
 const periodOf=st=>({"1H":1,"HT":1,"2H":2,"HT2":2,"3H":3,"FT":NP})[st]||1;
 const isLive=x=>!!(x&&x.live&&["pre","1H","HT","2H","HT2","3H"].includes(x.live.st));
@@ -1308,7 +1322,7 @@ async function pushSubscribe(){
 if(NATIVE&&CP.FirebaseMessaging){try{CP.FirebaseMessaging.addListener("apnsTokenReceived",()=>setTimeout(pushSubscribe,300))}catch(e){}
   let lastPS=Date.now();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&(PUSH_ST?.s!=="ok"||Date.now()-lastPS>6*3600e3)){lastPS=Date.now();pushSubscribe()}})}
 /* tapping a notification opens the team it belongs to (message data.team, set by the push worker) */
-if(NATIVE&&CP.FirebaseMessaging){try{CP.FirebaseMessaging.addListener("notificationActionPerformed",ev=>{const tm=ev&&ev.notification&&ev.notification.data&&ev.notification.data.team;if(tm&&tm!==TEAM&&(window.TEAMS||{})[tm])location.href="?t="+encodeURIComponent(tm)})}catch(e){}}
+if(NATIVE&&CP.FirebaseMessaging){try{CP.FirebaseMessaging.addListener("notificationActionPerformed",ev=>{const tm=ev&&ev.notification&&ev.notification.data&&ev.notification.data.team;if(tm&&tm!==TEAM&&(window.TEAMS||{})[tm])switchTeam(tm)})}catch(e){}}
 if(NATIVE){pushSubscribe();document.getElementById("langBtn").addEventListener("click",()=>setTimeout(pushSubscribe,0))}
 async function shareFile(blob,file,txt){
   if(NATIVE&&CP.Filesystem&&CP.Share){
@@ -1475,8 +1489,9 @@ function renderNet(){const b=document.getElementById("netBar");if(b)b.hidden=!(n
 window.addEventListener("online",renderNet);window.addEventListener("offline",renderNet);
 if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 // ===== Live league table inside the app: from the Israel Football Association (football.org.il) or from ONE (vole.one.co.il), via the push worker =====
-const LT=(()=>{const u=(TD&&TD.table)||"https://vole.one.co.il/league/1256";let m=/football\.org\.il.*league_id=(\d+)/.exec(u);if(m)return {q:"ifa="+m[1],src:"ifa",key:"ifa"+m[1]};m=/vole\.one\.co\.il\/league\/(\d+)/.exec(u);if(m)return {q:"vole="+m[1],src:"vole",key:"vole"+m[1]};return null})();
-const IFA_LEAGUE=LT&&LT.key;
+const ltOf=()=>{const u=(TD&&TD.table)||"https://vole.one.co.il/league/1256";let m=/football\.org\.il.*league_id=(\d+)/.exec(u);if(m)return {q:"ifa="+m[1],src:"ifa",key:"ifa"+m[1]};m=/vole\.one\.co\.il\/league\/(\d+)/.exec(u);if(m)return {q:"vole="+m[1],src:"vole",key:"vole"+m[1]};return null};
+let LT=ltOf();
+let IFA_LEAGUE=LT&&LT.key;
 function ltableHtml(d){
   const ar=LANG==="ar",H=ar?["#","الفريق","لعب","ف","ت","خ","أهداف","نقاط"]:["#","קבוצה","מש׳","נצ׳","ת׳","הפ׳","שערים","נק׳"];
   const clean=n=>String(n).replace(/\s*"צו פיוס"\s*/g,"").replace(/^מועדון כדורגל צעירי טירה$/,t("team"));
@@ -1485,14 +1500,15 @@ function ltableHtml(d){
 }
 async function loadLeagueTable(){
   const box=document.getElementById("ltable");if(!box||!IFA_LEAGUE)return;
-  const KEY="tira-ltable-"+LT.key;
+  const lt=LT,KEY="tira-ltable-"+LT.key;
   try{const c=JSON.parse(localStorage.getItem(KEY)||"null");if(c&&c.rows){box.innerHTML=ltableHtml(c);box.hidden=false}}catch(e){}
   const errs=[];
   for(const u of ["https://push.dibdrive.com/table?","https://tira-push.dib-arkan.workers.dev/table?"]){
-    try{const r=await fetch(u+LT.q+"&t="+Date.now(),{cache:"no-store"});if(!r.ok){errs.push(r.status);continue}const d=await r.json();if(!d.rows||!d.rows.length){errs.push("empty");continue}
+    try{const r=await fetch(u+LT.q+"&t="+Date.now(),{cache:"no-store"});if(!r.ok){errs.push(r.status);continue}const d=await r.json();if(lt!==LT)return;if(!d.rows||!d.rows.length){errs.push("empty");continue}
       box.innerHTML=ltableHtml(d);box.hidden=false;try{localStorage.setItem(KEY,JSON.stringify(d))}catch(e){}return}catch(e){errs.push(String(e&&e.message||e).slice(0,40))}
   }
   /* could not refresh: say so next to the time, so an old table is not taken for a current one */
+  if(lt!==LT)return;
   const sm=box.querySelector("h3 small");if(sm&&errs.length)sm.textContent+=" · ⚠ "+errs.join(" / ");
 }
 loadLeagueTable();
@@ -1659,6 +1675,34 @@ document.getElementById("auth").addEventListener("click",async e=>{
   if(b.id==="logout")firebase.auth().signOut();
 });
 if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h){this.rect(x,y,w,h)};
+/* ===== Switching teams in the page (no reload) ===== */
+let ALL_DOCS=null;
+function teamResults(){const next={},pre=TEAM+"__";for(const id in ALL_DOCS||{}){const v=ALL_DOCS[id];if(TEAM==="kb"){if(!id.includes("__"))next[id]=v}else if(id.startsWith(pre))next[id.slice(pre.length)]=v}return next}
+function switchTeam(id,push){
+  if(id===TEAM||!(id==="kb"||(window.TEAMS||{})[id]))return;
+  TEAM=id;TD=id==="kb"?null:window.TEAMS[id];NUMS=!TD||TD.nums!==false;EXT=!!(TD&&TD.ext);
+  document.documentElement.classList.toggle("nonums",!NUMS);
+  setTeamData();setTeamStrings();
+  LS="tzeirei-tira-2627-v2"+(TEAM==="kb"?"":"-"+TEAM);
+  STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat([{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
+  PER=(FORMATS[TEAM]||{}).p||[HALF,HALF];BRK=(FORMATS[TEAM]||{}).brk||BREAK;NP=PER.length;
+  LT=ltOf();IFA_LEAGUE=LT&&LT.key;finSeen=null;
+  for(const k in galCache)delete galCache[k];
+  openKey=null;draft=null;
+  try{localStorage.setItem("tira-team",id)}catch(e){}
+  if(push!==false)try{history.pushState({t:id},"","?t="+id)}catch(e){}
+  results=ALL_DOCS?teamResults():lsLoad();
+  /* admin rights stay; a coach is a coach only on his own team */
+  if(fbUser&&!isOwner()&&!adminCache(fbUser)){coachTeam=coachCache(fbUser)?TEAM:null;canEdit=!!coachTeam;setSync(coachTeam?"coachMode":"notAllowed");probeCoach(fbUser)}
+  const lb=document.getElementById("ltable");if(lb){lb.innerHTML="";lb.hidden=true}
+  renderAll();loadLeagueTable();
+  window.scrollTo(0,0);
+}
+document.getElementById("teamPick").addEventListener("click",e=>{
+  const a=e.target.closest("a[data-team]");if(!a||e.metaKey||e.ctrlKey||e.shiftKey)return;
+  e.preventDefault();switchTeam(a.dataset.team);
+});
+window.addEventListener("popstate",()=>{let q=null;try{q=new URLSearchParams(location.search).get("t")}catch(e){}switchTeam(q||"kb",false)});
 results=lsLoad();renderAll();setSync("loading");
 try{
   firebase.initializeApp(firebaseConfig);
@@ -1672,11 +1716,9 @@ try{
   });
   db.collection("results").onSnapshot({includeMetadataChanges:true},snap=>{
     NET_CACHE=!!(snap.metadata&&snap.metadata.fromCache);renderNet();
-    const next={};
-    const pre=TEAM+"__";
-    snap.docs.forEach(d=>{const v=d.data();if(!v)return;if(TEAM==="kb"){if(!d.id.includes("__"))next[d.id]=v}else if(d.id.startsWith(pre))next[d.id.slice(pre.length)]=v});
+    ALL_DOCS={};snap.docs.forEach(d=>{const v=d.data();if(v)ALL_DOCS[d.id]=v});
     booted=true;
-    results=next;lsSave();tableOnResults();
+    results=teamResults();lsSave();tableOnResults();
     renderRoster();renderStats();renderScorers();if(openKey==null)renderGames();renderLive();if(!document.activeElement||!document.activeElement.closest("#annSec,#trainSec"))renderExtras();
     if(syncKey==="loading")setSync("");
   },()=>setSync("offline"));
