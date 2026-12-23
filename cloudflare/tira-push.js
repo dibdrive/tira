@@ -328,6 +328,82 @@ async function ifaSync(env, id, teams, all, today, write) {
 // (score, scorers, line-up, subs, yellow cards), the children's leagues from vole.one.co.il (score only).
 // A game that already has a score (typed by hand or kept live by a coach) is never touched.
 // A game from the last day also gets a "result" push. GET /?dry=results&team=kb previews it.
+// ---------- auto-live (teams with "autoLive": true in teams.js) ----------
+// During a game it reads the IFA game page every minute and writes the score, goals, cards and subs
+// into results/<team>__r<N> as a live game (live.auto = true), with the same pushes as a manual live game.
+// If an admin or coach starts the live game by hand (live without auto), the worker leaves the game alone.
+const ilOff = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000; };
+const ilTs = (date, time) => { const u = Date.parse(`${date}T${time}:00Z`); return u - ilOff(u - 2 * 3600e3); };
+async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}`); if (r.status === 404) return {}; if (!r.ok) throw new Error("firestore get " + r.status); const j = await r.json(); return fsVal({ mapValue: { fields: j.fields || {} } }) || {}; }
+async function autoLive(env, ms, write) {
+  const tjs = await fetch("https://raw.githubusercontent.com/dibdrive/tira/main/teams.js", { cf: { cacheTtl: 300 } }).then(r => r.text());
+  const T = JSON.parse(tjs.slice(tjs.indexOf("window.TEAMS=") + 13, tjs.lastIndexOf(";")));
+  const today = ilAt(ms).date, out = [];
+  for (const [id, team] of Object.entries(T)) {
+    if (!team.autoLive || !team.ifa) continue;
+    const HL = team.half || 45, BK = team.brk || 15;
+    for (const [r, d, o, h, tm] of team.fix || []) {
+      const fd = isoFromDmy(d);
+      if (Math.abs(Date.parse(fd) - Date.parse(today)) > 12 * 864e5) continue;
+      const key = id + "__r" + r, x = await fsGet(key);
+      const date = x.date || fd, time = x.time || tm;
+      if (date !== today || !time) continue;
+      const kick = ilTs(date, time), el = (ms - kick) / 60000;
+      if (el < -1 || el > 360) continue;
+      const L = x.live || null;
+      if (L && !L.auto) { out.push({ key, skip: "manual live" }); continue; }
+      if (L && L.st === "FT") continue;
+      if (!L && x.us != null) continue;
+      const home = typeof x.home === "boolean" ? x.home : !!h;
+      const games = await ifaGames(team.ifa);
+      const g = games.find(g => g.round === r) || games.find(g => g.date === date && g.text.includes(norm(o)));
+      const fin = g && g.res && g.res.length === 2 ? (home ? { us: g.res[1], them: g.res[0] } : { us: g.res[0], them: g.res[1] }) : null;
+      let rec = null;
+      if (g && g.gid) { try { const p = await fetch("https://www.football.org.il/leagues/games/game/?game_id=" + g.gid, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } }); if (p.ok) rec = ifaGameRec(await p.text(), { home, gid: g.gid }, team.roster, HL); } catch (e) { console.error("autolive game " + g.gid + ": " + e.message); } }
+      const ev = rec ? rec.events : (x.events || []), xev = rec ? rec.xev : (x.xev || []);
+      const us = fin ? fin.us : ev.filter(e => e.side === "us").length, them = fin ? fin.them : ev.filter(e => e.side === "them").length;
+      const t1 = kick, e1 = kick + (HL + 2) * 60000, t2 = e1 + BK * 60000;
+      let st = el < 0 ? "pre" : el < HL + 2 ? "1H" : el < HL + 2 + BK ? "HT" : "2H";
+      if (fin) st = "FT";
+      if (!fin && el > 300) { // IFA never showed a final score: hand the game back to the normal result import
+        if (write && L) await fsPatch(env, key, { live: null, us: null, them: null });
+        out.push({ key, giveUp: true }); continue; }
+      const live = { st, t1, auto: true }; if (st !== "1H" && st !== "pre") live.e1 = e1; if (st === "2H" || st === "FT") live.t2 = t2; if (st === "FT") live.e2 = (L && L.e2) || ms;
+      const set = { live, us, them, events: ev, xev };
+      if (rec) { set.squad = rec.squad.length ? rec.squad : (x.squad || []); if (rec.captain != null) set.captain = rec.captain; set.scorers = rec.scorers; }
+      if (st === "FT" && !rec) set.scorers = x.scorers || [];
+      const prevSt = L ? L.st : null, prevEv = x.events || [], prevX = x.xev || [];
+      const changed = prevSt !== st || x.us !== us || x.them !== them || prevEv.length !== ev.length || prevX.length !== xev.length;
+      out.push({ key, el: Math.round(el), st, us, them, events: ev.length, xev: xev.length, gid: g ? g.gid : null, changed });
+      if (!write || !changed) continue;
+      await fsPatch(env, key, set);
+      const oAr = (team.oppAr || {})[o] || x.opponentAr || o, nmHe = "צעירי טירה " + (team.he || ""), nmAr = "شباب الطيرة " + (team.ar || "");
+      const sc = `${them}:${us}`, msgs = [];
+      const both = (cat, he, ar, snd) => { msgs.push({ topic: `${id}_${cat}_he`, ttl: TTL[cat], title: he[0], body: he[1], snd }); msgs.push({ topic: `${id}_${cat}_ar`, ttl: TTL[cat], title: ar[0], body: ar[1], snd }); };
+      const pn = no => { const p = (team.roster || []).find(q => q[0] === no); return p ? `${p[1]} (${no})` : `#${no}`; };
+      const pnAr = no => { const a = (team.arNames || {})[no]; return a ? `${a} (${no})` : pn(no); };
+      if (prevSt !== st && st !== "pre") {
+        if (st === "1H") both("live", ["🟢 המשחק התחיל!", `${nmHe} – ${o}`], ["🟢 بدأت المباراة!", `${nmAr} – ${oAr}`], "whistle");
+        if (st === "HT") both("live", [`⏸ מחצית: ${nmHe} ${sc} ${o}`, "לפי אתר ההתאחדות"], [`⏸ استراحة: ${nmAr} ${sc} ${oAr}`, "حسب موقع الاتحاد"], "whistle");
+        if (st === "2H" && prevSt) both("live", ["▶️ המחצית השנייה התחילה", `${nmHe} ${sc} ${o}`], ["▶️ بدأ الشوط الثاني", `${nmAr} ${sc} ${oAr}`], "whistle");
+        if (st === "FT") both("result", [`🏁 סיום: ${nmHe} ${sc} ${o}`, us > them ? "ניצחון! 💙" : us === them ? "תיקו" : "הפסד"], [`🏁 النهاية: ${nmAr} ${sc} ${oAr}`, us > them ? "فوز! 💙" : us === them ? "تعادل" : "خسارة"], "whistle");
+      }
+      if (st !== "FT") {
+        const seen = new Set(prevEv.map(e => e.side + "|" + e.min + "|" + (e.no ?? "")));
+        for (const e of ev) { if (seen.has(e.side + "|" + e.min + "|" + (e.no ?? ""))) continue;
+          if (e.side === "us") both("live", [`⚽ גול! ${nmHe} ${sc}`, `${e.no != null ? pn(e.no) + " " : ""}${e.min}' · מול ${o}`], [`⚽ هدف! ${nmAr} ${sc}`, `${e.no != null ? pnAr(e.no) + " " : ""}${e.min}' · ضد ${oAr}`], "goal_us");
+          else both("live", [`גול ל${o}`, `${nmHe} ${sc} · ${e.min}'`], [`هدف لـ${oAr}`, `${nmAr} ${sc} · ${e.min}'`], "goal_them"); }
+        const seenX = new Set(prevX.map(e => e.t + "|" + e.min + "|" + (e.no ?? e.in ?? "")));
+        for (const e of xev) { if (seenX.has(e.t + "|" + e.min + "|" + (e.no ?? e.in ?? ""))) continue;
+          if (e.t === "sub") both("live", [`🔄 חילוף ${e.min}' · ${nmHe}`, `⬆ ${pn(e.in)}  ⬇ ${pn(e.out)} · מול ${o}`], [`🔄 تبديل ${e.min}' · ${nmAr}`, `⬆ ${pnAr(e.in)}  ⬇ ${pnAr(e.out)} · ضد ${oAr}`]);
+          else both("live", [`${e.t === "r" ? "🟥 כרטיס אדום" : "🟨 כרטיס צהוב"} ${e.min}' · ${nmHe}`, `${pn(e.no)} · מול ${o}`], [`${e.t === "r" ? "🟥 بطاقة حمراء" : "🟨 بطاقة صفراء"} ${e.min}' · ${nmAr}`, `${pnAr(e.no)} · ضد ${oAr}`]); }
+      }
+      if (msgs.length) await sendAll(env, msgs);
+      console.log("autolive", key, st, us + "-" + them, msgs.length + " msgs");
+    }
+  }
+  return { today, games: out };
+}
 const VOLE_KB = 1256;
 const voleId = (id, t) => id === "kb" ? VOLE_KB : +((String((t || {}).table || "").match(/vole\.one\.co\.il\/league\/(\d+)/) || [])[1] || 0);
 const normT = s => norm(s).replace(/צו פיוס/g, "").replace(/\s+/g, " ").trim();
@@ -460,6 +536,7 @@ export default {
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
       if (dry === "results") { const id = tq.get("team") || "kb"; const n = ilAt(Date.now()); const [teams, all] = await Promise.all([loadSite(), loadResults()]); if (!teams[id]) return json({ error: "team", teams: Object.keys(teams) }, 400); try { const tid = id === "kb" ? IFA_KB : teams[id].ifa; const games = voleId(id, teams[id]) ? [] : await ifaGames(tid); return json({ dry, today: n.date, ...(await resultSync(env, id, teams, all, games, n.date, false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
+      if (dry === "autolive") { try { return json({ dry, ...(await autoLive(env, +(tq.get("at") || Date.now()), false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (dry === "ifa") { const id = tq.get("team") || "kb"; const n = ilAt(Date.now()); const [teams, all] = await Promise.all([loadSite(), loadResults()]); if (!teams[id]) return json({ error: "team", teams: Object.keys(teams) }, 400); try { return json({ dry, today: n.date, ...(await ifaSync(env, id, teams, all, n.date, false)) }); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (dry === "game" || dry === "training" || /^\d{2}:\d{2}$/.test(dry || "")) { const n = ilAt(Date.now()); const tick = dry === "game" ? "07:00" : dry === "training" ? "*" : q15(dry); return json({ dry, today: n.date, now: n.tick, tick, msgs: await reminderMsgs(tick, n.date) }); }
       return json({ ok: true, service: "tira-push" });
@@ -481,7 +558,11 @@ export default {
     return json({ ok, out }, ok ? 200 : 502);
   },
   async scheduled(event, env, ctx) {
-    const n = ilAt(event.scheduledTime || Date.now());
+    const ms = event.scheduledTime || Date.now();
+    // the cron may run every minute (for auto-live); reminders still go out once per quarter hour
+    try { await autoLive(env, ms, true); } catch (e) { console.error("autolive: " + String(e.message || e)); }
+    if (new Date(ms).getUTCMinutes() % 15) return;
+    const n = ilAt(ms);
     const pre = await Promise.all([loadSite(), loadResults()]);
     const msgs = await reminderMsgs(n.tick, n.date, pre);
     if (msgs.length) console.log("reminder", n.date, n.tick, msgs.length + " msgs");
