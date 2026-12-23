@@ -365,13 +365,16 @@ if (!sameTeam(o, g.opp)) continue;
 const x = res["r" + r] || {}, dd = Math.abs(Date.parse(x.date || isoFromDmy(d)) - Date.parse(g.date)) / 864e5;
 if (!best || dd < best.dd) best = { r, o, x, dd };
 }
-if (!best || best.dd > 45 || used.has(best.r) || best.x.us != null || best.x.them != null) continue;
+if (!best || best.dd > 45 || used.has(best.r)) continue;
+const done = best.x.us != null || best.x.them != null;
+// already has a score but no cards/subs yet: fill those in from the IFA game page (no push)
+if (done && (best.x.xev != null || !(g.gid > 0) || best.x.us !== g.us)) continue;
 used.add(best.r);
-plan.push({ key: pre + "r" + best.r, r: best.r, o: best.o, g });
+plan.push({ key: pre + "r" + best.r, r: best.r, o: best.o, g, fill: done });
 }
 return plan;
 }
-function ifaGameRec(html, g, roster) {
+function ifaGameRec(html, g, roster, half) {
 const H = ["ביתית הרכב פותח", "אורחת הרכב פותח", "ביתית מחליפים", "אורחת מחליפים", "ביתית לא שותפו"];
 const pos = H.map(h => { const m = new RegExp("<h2[^>]*>\\s*" + h + "\\s*</h2>").exec(html); return m ? m.index : -1; });
 if (pos.some(p => p < 0)) return null;
@@ -383,14 +386,14 @@ const hxi = players(seg(0)), axi = players(seg(1)), hsub = players(seg(2)), asub
 const [xi0, sub0, oxi, osub] = g.home ? [hxi, hsub, axi, asub] : [axi, asub, hxi, hsub];
 const all = [...xi0, ...sub0], oall = [...oxi, ...osub], R = Object.fromEntries((roster || []).map(([n, nm]) => [n, nm]));
 const nm = p => (R[p.no] || p.name) + " (" + p.no + ")";
-const h = m => m <= 40 ? 1 : 2, ts = m => 1794000000000 + m;
+const h = m => m <= (half || 40) ? 1 : 2, ts = m => 1794000000000 + m;
 let n = 0; const id = () => "ifa" + g.gid + "_" + (++n);
 const events = [], tally = {}, xev = [];
 for (const p of all) for (const [t, m] of p.ev) if (t === "שער") { events.push({ id: id(), side: "us", no: p.no, name: nm(p), min: m, h: h(m), ts: ts(m) }); tally[p.no] = (tally[p.no] || 0) + 1; }
 for (const p of oall) for (const [t, m] of p.ev) if (t === "שער עצמי") events.push({ id: id(), side: "us", no: null, name: "שער עצמי", min: m, h: h(m), ts: ts(m) });
 for (const p of oall) for (const [t, m] of p.ev) if (t === "שער") events.push({ id: id(), side: "them", no: null, name: "", min: m, h: h(m), ts: ts(m) });
 for (const p of all) for (const [t, m] of p.ev) if (t === "שער עצמי") events.push({ id: id(), side: "them", no: null, name: "", min: m, h: h(m), ts: ts(m) });
-for (const p of all) for (const [t, m] of p.ev) if (t === "כרטיס צהוב") xev.push({ id: id(), t: "y", no: p.no, min: m, h: h(m), ts: ts(m) });
+for (const p of all) for (const [t, m] of p.ev) if (/^כרטיס (צהוב|אדום)/.test(t)) xev.push({ id: id(), t: /אדום/.test(t) ? "r" : "y", no: p.no, min: m, h: h(m), ts: ts(m) });
 const outs = all.flatMap(p => p.ev.filter(e => e[0] === "יצא").map(e => [e[1], p.no])).sort((a, b) => a[0] - b[0]);
 const ins = sub0.flatMap(p => p.ev.filter(e => e[0] === "נכנס").map(e => [e[1], p.no])).sort((a, b) => a[0] - b[0]);
 for (const [m, inNo] of ins) { const k = outs.findIndex(o => o[0] === m); if (k >= 0) { xev.push({ id: id(), t: "sub", in: inNo, out: outs[k][1], min: m, h: h(m), ts: ts(m) }); outs.splice(k, 1); } }
@@ -405,9 +408,15 @@ const plan = resultPlan(id, team, res, fin);
 const yday = new Date(Date.parse(today + "T12:00:00Z") - 864e5).toISOString().slice(0, 10);
 for (const p of plan) {
 const x = res["r" + p.r] || {};
+if (p.fill) {
+if (vid) continue;
+try { const r = await fetch("https://www.football.org.il/leagues/games/game/?game_id=" + p.g.gid, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } }); if (r.ok) { const d = ifaGameRec(await r.text(), p.g, team.roster, id === "bg" ? 45 : 40); if (d && d.events.filter(e => e.side === "us").length === x.us) { p.rec = { xev: d.xev }; if (!x.events) p.rec.events = d.events; } else p.rec = { xev: [] }; } } catch (e) { console.error("fill " + p.key + ": " + e.message); }
+if (write && p.rec) await fsPatch(env, p.key, p.rec);
+continue;
+}
 let rec = { us: p.g.us, them: p.g.them, date: p.g.date, scorers: x.scorers || [] };
 if (!vid && p.g.gid > 0) {
-try { const r = await fetch("https://www.football.org.il/leagues/games/game/?game_id=" + p.g.gid, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } }); if (r.ok) { const d = ifaGameRec(await r.text(), p.g, team.roster); if (d) { const sum = d.events.filter(e => e.side === "us").length; if (sum === p.g.us) Object.assign(rec, d); } } } catch (e) { console.error("ifa game " + p.g.gid + ": " + e.message); }
+try { const r = await fetch("https://www.football.org.il/leagues/games/game/?game_id=" + p.g.gid, { headers: { "User-Agent": "Mozilla/5.0 (compatible; tira-push)", "Accept": "text/html" } }); if (r.ok) { const d = ifaGameRec(await r.text(), p.g, team.roster, id === "bg" ? 45 : 40); if (d) { const sum = d.events.filter(e => e.side === "us").length; if (sum === p.g.us) Object.assign(rec, d); } } } catch (e) { console.error("ifa game " + p.g.gid + ": " + e.message); }
 }
 p.rec = rec; p.push = p.g.date >= yday;
 if (!write) continue;
@@ -420,7 +429,7 @@ await sendAll(env, [
 }
 }
 if (write && plan.length) console.log("results", id, JSON.stringify(plan.map(p => [p.key, p.g.us + "-" + p.g.them])));
-return { id, finished: fin, plan: plan.map(({ key, o, g, rec, push }) => ({ key, o, us: g.us, them: g.them, date: g.date, push, scorers: rec ? rec.scorers.length : 0 })) };
+return { id, finished: fin, plan: plan.map(({ key, o, g, rec, push, fill }) => fill ? ({ key, fill: true, xev: rec && rec.xev ? rec.xev.length : null }) : ({ key, o, us: g.us, them: g.them, date: g.date, push, scorers: rec ? rec.scorers.length : 0 })) };
 }
 
 // football.org.il answers 403 to the cron, so the sync rides on requests to /table: every app open, plus the home router
