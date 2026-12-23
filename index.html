@@ -712,7 +712,7 @@ function renderScorers(){
   if(!list.length){el.innerHTML=`<p class="empty">${t("noScorers")}</p>`;return}
   rankTable("scorers",list);
 }
-let STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat([{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
+let STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat(TD&&(TD.staff||[]).some(x=>x.img===339305)?[]:[{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
 function renderStaff(){const el=document.getElementById("staff");if(!el)return;el.innerHTML=STAFF.map(s=>`<div class="sp"><img src="https://www.football.org.il/ImageServer/GetImage.ashx?type=2&id=${s.img}&width=200&height=190" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'"><div><b>${esc(LANG==="ar"?s.ar:s.he)}</b><span>${t(s.role)}</span></div></div>`).join("")}
 function renderRoster(){
   renderStaff();
@@ -1068,7 +1068,7 @@ async function shareNext(k,btn){
 const HALF=40, BREAK=10;
 // Game format per team: length of each period in minutes, and the break between periods.
 // ילדים ג׳ and טרום א׳ play 3 periods (30/30/20) with 5-minute breaks; the others play 2 halves of HALF.
-const FORMATS={kc:{p:[30,30,20],brk:5},pa:{p:[30,30,20],brk:5},pa2:{p:[30,30,20],brk:5}};
+const FORMATS={kc:{p:[30,30,20],brk:5},pa:{p:[30,30,20],brk:5},pa2:{p:[30,30,20],brk:5},bg:{p:[45,45],brk:15}};
 let PER=(FORMATS[TEAM]||{}).p||[HALF,HALF], BRK=(FORMATS[TEAM]||{}).brk||BREAK, NP=PER.length;
 const cumMin=i=>PER.slice(0,Math.max(0,i)).reduce((a,b)=>a+b,0);
 const periodOf=st=>({"1H":1,"HT":1,"2H":2,"HT2":2,"3H":3,"FT":NP})[st]||1;
@@ -1684,7 +1684,7 @@ function switchTeam(id,push){
   document.documentElement.classList.toggle("nonums",!NUMS);
   setTeamData();setTeamStrings();
   LS="tzeirei-tira-2627-v2"+(TEAM==="kb"?"":"-"+TEAM);
-  STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat([{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
+  STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat(TD&&(TD.staff||[]).some(x=>x.img===339305)?[]:[{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
   PER=(FORMATS[TEAM]||{}).p||[HALF,HALF];BRK=(FORMATS[TEAM]||{}).brk||BREAK;NP=PER.length;
   LT=ltOf();IFA_LEAGUE=LT&&LT.key;finSeen=null;
   for(const k in galCache)delete galCache[k];
