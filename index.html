@@ -351,6 +351,7 @@ html.nonums .pl .no,html.nonums .pchip b,html.nonums .pnb,html.nonums .pno{displ
     <div class="stats" id="stats"></div>
     <div class="stats-note" id="statsNote"></div>
     <div class="sync" id="sync">טוען…</div>
+    <div class="sync" id="sysStat" hidden></div>
     <div class="auth" id="auth"></div>
   </header>
   <main id="main" tabindex="-1">
@@ -620,6 +621,25 @@ function outcome(x){if(!x||x.us==null||x.them==null)return null;return x.us>x.th
 const fmt=d=>String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0");
 let syncKey="loading";
 function setSync(k){syncKey=k;document.getElementById("sync").textContent=k?t(k):""}
+/* admins: last automatic sync with the IFA / ONE sites, and a ready-made summary to share */
+async function loadSysStatus(){
+  const el=document.getElementById("sysStat");if(!canEdit){el.hidden=true;return}
+  el.hidden=false;const ar=LANG==="ar";let line="";
+  try{const r=await fetch("https://tira-push.dib-arkan.workers.dev/status");const j=await r.json();const st=j["t_"+TEAM];
+    if(st){const d=new Date(st.at),hm=`${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;line=st.ok?(ar?`🛰️ آخر مزامنة ${hm} ✓`:`🛰️ סנכרון אחרון ${hm} ✓`):(ar?`⚠️ فشلت المزامنة ${hm}`:`⚠️ הסנכרון נכשל ${hm}`)}}catch(e){}
+  el.innerHTML=`${esc(line)} <button type="button" class="btn ghost" id="shareSum" style="padding:2px 10px;font-size:.85em">${ar?"📊 ملخص للمشاركة":"📊 סיכום לשיתוף"}</button>`;
+}
+function teamSummary(){
+  const ar=LANG==="ar",s=tally(false),m=scorerTotals(),top=Object.entries(m).map(([n,v])=>[n,v.l+v.c]).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const g=featuredGame(),nx=g&&!(results[g.key]&&results[g.key].us!=null)?g:null;
+  const L=[`⚽ ${t("team")} · ${teamLabel(TEAM,LANG)}`,ar?`${s.p} مباريات · ${s.w} فوز · ${s.d} تعادل · ${s.l} خسارة · الأهداف ${s.gf}:${s.ga} · ${s.w*3+s.d} نقاط`:`${s.p} משחקים · ${s.w} ניצחונות · ${s.d} תיקו · ${s.l} הפסדים · שערים ${s.gf}:${s.ga} · ${s.w*3+s.d} נקודות`];
+  if(top.length)L.push((ar?"🥇 الهدّافون: ":"🥇 מלך השערים: ")+top.map(([n,c])=>`${n} ${c}`).join(" · "));
+  if(nx)L.push((ar?"📅 المباراة القادمة: ":"📅 המשחק הבא: ")+`${oName(nx.o)} · ${String(nx.date.getDate()).padStart(2,"0")}/${String(nx.date.getMonth()+1).padStart(2,"0")}${nx.time?" · "+nx.time:""}`);
+  L.push("https://dibdrive.com/tira/?t="+TEAM);return L.join("\n");
+}
+document.addEventListener("click",async e=>{if(!e.target.closest("#shareSum"))return;const txt=teamSummary();
+  try{if(navigator.share){await navigator.share({text:txt});return}}catch(err){if(err&&err.name==="AbortError")return}
+  try{await navigator.clipboard.writeText(txt);e.target.textContent=LANG==="ar"?"✓ نُسخ":"✓ הועתק"}catch(err){prompt("",txt)}});
 
 const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const fromIso=s=>{const [y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
@@ -1135,7 +1155,7 @@ function keepAwake(on){
   }catch(e){}
 }
 // ===== Live lock: only one admin controls a live game at a time =====
-const LOCK_MS=180000, EDIT_MS=300000;
+const LOCK_MS=600000, EDIT_MS=300000;
 function lockOf(x){const l=x&&x.lock;return l&&l.by&&Date.now()-(l.ts||0)<LOCK_MS?l:null}
 function lockedByOther(x){const l=lockOf(x);return !!(x&&x.live&&l&&l.by!==myEmail())}
 function lockPatch(){return {lock:{by:myEmail(),nm:myName(),ts:Date.now()}}}
@@ -1147,6 +1167,8 @@ function lockBeat(){
   if(!db||!canEdit||document.visibilityState!=="visible")return;
   const g=featuredGame();if(!g)return;const x=results[g.key]||{};
   if(!isLive(x)||!x.lock||x.lock.by!==myEmail())return;
+  /* every write to a live game is read again by every viewer, so the lock is renewed only every few minutes (goals and cards renew it too) */
+  if(Date.now()-(x.lock.ts||0)<240000)return;
   db.doc("results/"+DK(g.key)).set(lockPatch(),{merge:true}).catch(()=>{});
 }
 setInterval(lockBeat,60000);
@@ -1687,6 +1709,7 @@ function switchTeam(id,push){
   STAFF=(TD?(TD.staff||[]):[{he:"מוחמד עיסווי",ar:"محمد عيساوي",role:"coachRole",img:342751}]).concat(TD&&(TD.staff||[]).some(x=>x.img===339305)?[]:[{he:"מג׳ד מנסור",ar:"مجد منصور",role:"youthDirRole",img:339305}]);
   PER=(FORMATS[TEAM]||{}).p||[HALF,HALF];BRK=(FORMATS[TEAM]||{}).brk||BREAK;NP=PER.length;
   LT=ltOf();IFA_LEAGUE=LT&&LT.key;finSeen=null;
+  loadSysStatus();
   for(const k in galCache)delete galCache[k];
   openKey=null;draft=null;
   try{localStorage.setItem("tira-team",id)}catch(e){}
@@ -1712,7 +1735,7 @@ try{
     fbUser=u;canEdit=!!(u&&u.email&&(u.email.toLowerCase()===OWNER_EMAIL||adminCache(u)));coachTeam=u&&!canEdit&&coachCache(u)?TEAM:null;if(coachTeam)canEdit=true;
     if(u&&!isOwner())probeAdmin(u);
     setSync(coachTeam?"coachMode":canEdit?"editMode":u?"notAllowed":"");
-    renderAll();
+    renderAll();loadSysStatus();
   });
   db.collection("results").onSnapshot({includeMetadataChanges:true},snap=>{
     NET_CACHE=!!(snap.metadata&&snap.metadata.fromCache);renderNet();
