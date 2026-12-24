@@ -156,12 +156,18 @@ function fsVal(v) {
   if ("arrayValue" in v) return (v.arrayValue.values || []).map(fsVal);
   return undefined;
 }
+// updateTime of each results doc as last read; a write that must happen once (it sends a push) is made
+// conditional on it, so two worker copies running at once (different data centers) cannot both send the push.
+const UT = {};
 async function loadResults() {
   const out = {}; let page = "";
   do {
     const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results?pageSize=300${page ? "&pageToken=" + page : ""}`);
+    // a failed read must stop the sync: an empty list would look like "no results yet" and resend everything
+    if (!r.ok) throw new Error("firestore list " + r.status);
     const j = await r.json();
-    for (const d of j.documents || []) out[d.name.split("/").pop()] = fsVal({ mapValue: { fields: d.fields || {} } });
+    if (j.error) throw new Error("firestore list " + (j.error.status || j.error.code));
+    for (const d of j.documents || []) { const k = d.name.split("/").pop(); out[k] = fsVal({ mapValue: { fields: d.fields || {} } }); UT[k] = d.updateTime; }
     page = j.nextPageToken || "";
   } while (page);
   return out;
@@ -291,12 +297,16 @@ function ifaPlan(id, team, res, games, today) {
   }
   return plan;
 }
-async function fsPatch(env, key, set) {
+async function fsPatch(env, key, set, once) {
   const at = await accessToken(env, FS_SCOPE);
-  const mask = Object.keys(set).map(k => "updateMask.fieldPaths=" + k).join("&");
+  let mask = Object.keys(set).map(k => "updateMask.fieldPaths=" + k).join("&");
+  if (once) mask += UT[key] ? "&currentDocument.updateTime=" + encodeURIComponent(UT[key]) : "&currentDocument.exists=false";
   const fields = {}; for (const k in set) fields[k] = toFs(set[k]);
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}?${mask}`, { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ fields }) });
+  if (once && (r.status === 400 || r.status === 409 || r.status === 412)) { console.log("skip (already done elsewhere) " + key); return false; }
   if (!r.ok) throw new Error("firestore " + r.status + " " + (await r.text()).slice(0, 200));
+  if (once) { try { UT[key] = (await r.json()).updateTime || UT[key]; } catch {} }
+  return true;
 }
 function ifaPushes(id, team, p) {
   const tp = (id === "kb" ? "" : id + "_") + "remind_", oppAr = team.oppAr || {};
@@ -316,8 +326,8 @@ async function ifaSync(env, id, teams, all, today, write) {
   const games = await ifaGames(tid);
   const plan = ifaPlan(id, teams[id], teamRes(id, all), games, today);
   if (write) {
-    for (const p of plan) await fsPatch(env, p.key, p.set);
-    const msgs = plan.filter(p => p.notify).flatMap(p => ifaPushes(id, teams[id], p));
+    for (const p of plan) p.done = await fsPatch(env, p.key, p.set, true);
+    const msgs = plan.filter(p => p.notify && p.done).flatMap(p => ifaPushes(id, teams[id], p));
     if (msgs.length) await sendAll(env, msgs);
     if (plan.length) console.log("ifa", id, JSON.stringify(plan.map(p => [p.key, p.set])));
   }
@@ -334,7 +344,7 @@ async function ifaSync(env, id, teams, all, today, write) {
 // If an admin or coach starts the live game by hand (live without auto), the worker leaves the game alone.
 const ilOff = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000; };
 const ilTs = (date, time) => { const u = Date.parse(`${date}T${time}:00Z`); return u - ilOff(u - 2 * 3600e3); };
-async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}`); if (r.status === 404) return {}; if (!r.ok) throw new Error("firestore get " + r.status); const j = await r.json(); return fsVal({ mapValue: { fields: j.fields || {} } }) || {}; }
+async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}`); if (r.status === 404) { delete UT[key]; return {}; } if (!r.ok) throw new Error("firestore get " + r.status); const j = await r.json(); UT[key] = j.updateTime; return fsVal({ mapValue: { fields: j.fields || {} } }) || {}; }
 async function autoLive(env, ms, write) {
   const tjs = await fetch("https://raw.githubusercontent.com/dibdrive/tira/main/teams.js", { cf: { cacheTtl: 300 } }).then(r => r.text());
   const T = JSON.parse(tjs.slice(tjs.indexOf("window.TEAMS=") + 13, tjs.lastIndexOf(";")));
@@ -376,7 +386,7 @@ async function autoLive(env, ms, write) {
       const changed = prevSt !== st || x.us !== us || x.them !== them || prevEv.length !== ev.length || prevX.length !== xev.length;
       out.push({ key, el: Math.round(el), st, us, them, events: ev.length, xev: xev.length, gid: g ? g.gid : null, changed });
       if (!write || !changed) continue;
-      await fsPatch(env, key, set);
+      if (!(await fsPatch(env, key, set, true))) continue;
       const oAr = (team.oppAr || {})[o] || x.opponentAr || o, nmHe = "צעירי טירה " + (team.he || ""), nmAr = "شباب الطيرة " + (team.ar || "");
       const sc = `${them}:${us}`, msgs = [];
       const both = (cat, he, ar, snd) => { msgs.push({ topic: `${id}_${cat}_he`, ttl: TTL[cat], title: he[0], body: he[1], snd }); msgs.push({ topic: `${id}_${cat}_ar`, ttl: TTL[cat], title: ar[0], body: ar[1], snd }); };
@@ -496,7 +506,7 @@ try { const r = await fetch("https://www.football.org.il/leagues/games/game/?gam
 }
 p.rec = rec; p.push = p.g.date >= yday;
 if (!write) continue;
-await fsPatch(env, p.key, rec);
+if (!(await fsPatch(env, p.key, rec, true))) continue;
 if (p.push) {
 const oAr = (team.oppAr || {})[p.o] || p.o, tp = (id === "kb" ? "" : id + "_") + "result_";
 await sendAll(env, [
