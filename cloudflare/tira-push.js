@@ -348,15 +348,21 @@ async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.
 async function autoLive(env, ms, write) {
   const tjs = await fetch("https://raw.githubusercontent.com/dibdrive/tira/main/teams.js", { cf: { cacheTtl: 300 } }).then(r => r.text());
   const T = JSON.parse(tjs.slice(tjs.indexOf("window.TEAMS=") + 13, tjs.lastIndexOf(";")));
-  const today = ilAt(ms).date, out = [];
+  const today = ilAt(ms).date, out = [], hh = +ilAt(ms).tick.slice(0, 2);
+  if (write && (hh < 7 || hh > 23)) return { today, games: out };
   for (const [id, team] of Object.entries(T)) {
     if (!team.autoLive || !team.ifa) continue;
     const HL = team.half || 45, BK = team.brk || 15;
     for (const [r, d, o, h, tm] of team.fix || []) {
       const fd = isoFromDmy(d);
       if (Math.abs(Date.parse(fd) - Date.parse(today)) > 12 * 864e5) continue;
-      const key = id + "__r" + r, x = await fsGet(key);
+      const key = id + "__r" + r;
+      // keep database reads low: remember each game's date for 30 minutes and read the game itself only on its day
+      const ck = new Request("https://push.dibdrive.com/autolive-date/" + key), hit = await caches.default.match(ck);
+      if (hit) { const c = await hit.json(); if (c.date !== today) continue; }
+      const x = await fsGet(key);
       const date = x.date || fd, time = x.time || tm;
+      if (!hit) await caches.default.put(ck, new Response(JSON.stringify({ date }), { headers: { "Cache-Control": "public, max-age=1800" } }));
       if (date !== today || !time) continue;
       const kick = ilTs(date, time), el = (ms - kick) / 60000;
       if (el < -1 || el > 360) continue;
