@@ -8,7 +8,7 @@
 //     11:00 for trainings from 13:00 on and 2 hours before earlier ones (not before 06:00).
 //   One-off trainings live in _train.extra [{date:"YYYY-MM-DD",time,place,remind}], weekly ones in _train.slots.
 // - GET /?dry=game|training|HH:MM  -> shows what would be sent today (nothing is sent)
-// - On app visits (GET /table) it syncs league game dates/times from football.org.il and fills in missing results
+// - Every quarter hour (cron) it syncs, two teams at a time, league game dates/times from football.org.il and fills in missing results
 //   (football.org.il for נערים ג׳, vole.one.co.il for the children's leagues); GET /?dry=ifa|results&team=kb previews it
 // Secret FIREBASE_SA = full JSON of a Firebase service-account key (Settings > Variables and Secrets).
 const PROJECT = "tira-kids";
@@ -322,6 +322,15 @@ function ifaPushes(id, team, p) {
     { topic: tp + "ar", ttl, title: `${arT} · ${team.ar || ""}`, body: `شباب الطيرة ضد ${oppAr[p.o] || p.o} · ${DAY_AR[dow]} ${dm}${p.time ? " · " + p.time : ""}` },
   ];
 }
+function ifaPushesMany(id, team, ps) {
+  const tp = (id === "kb" ? "" : id + "_") + "remind_", oppAr = team.oppAr || {};
+  const line = (p, ar) => { const dm = `${p.date.slice(8)}/${p.date.slice(5, 7)}`; return `${ar ? (oppAr[p.o] || p.o) : p.o} · ${dm}${p.time ? " · " + p.time : ""}`; };
+  const ttl = Math.max(3600, Math.min(86400, Math.floor((Date.parse(ps[0].date + "T20:00:00Z") - Date.now()) / 1000)));
+  return [
+    { topic: tp + "he", ttl, title: `🕐 עודכנו ${ps.length} משחקים · ${team.he || ""}`, body: ps.map(p => line(p, false)).join("\n") },
+    { topic: tp + "ar", ttl, title: `🕐 تحديث ${ps.length} مباريات · ${team.ar || ""}`, body: ps.map(p => line(p, true)).join("\n") },
+  ];
+}
 function teamRes(id, all) { const pre = id === "kb" ? "" : id + "__", res = {}; for (const k in all) { if (id === "kb" ? !k.includes("__") : k.startsWith(pre)) res[k.slice(pre.length)] = all[k]; } return res; }
 async function ifaSync(env, id, teams, all, today, write) {
   const tid = id === "kb" ? IFA_KB : (teams[id] || {}).ifa;
@@ -330,7 +339,9 @@ async function ifaSync(env, id, teams, all, today, write) {
   const plan = ifaPlan(id, teams[id], teamRes(id, all), games, today);
   if (write) {
     for (const p of plan) p.done = await fsPatch(env, p.key, p.set, true);
-    const msgs = plan.filter(p => p.notify && p.done).flatMap(p => ifaPushes(id, teams[id], p));
+    const due = plan.filter(p => p.notify && p.done);
+    // several games updated at once -> one message per language for the team, listing them all
+    const msgs = due.length > 1 ? ifaPushesMany(id, teams[id], due) : due.flatMap(p => ifaPushes(id, teams[id], p));
     if (msgs.length) await sendAll(env, msgs);
     if (plan.length) console.log("ifa", id, JSON.stringify(plan.map(p => [p.key, p.set])));
   }
@@ -529,6 +540,25 @@ return { id, finished: fin, plan: plan.map(({ key, o, g, rec, push, fill }) => f
 
 // football.org.il answers 403 to the cron, so the sync rides on requests to /table: every app open, plus the home router
 // (GL-MT6000 crontab, every 4 min). Each request and that request checks the next team whose last check is over 20 minutes old (06:00-22:59).
+async function fsSet(env, path, fields, merge) {
+  const at = await accessToken(env, FS_SCOPE), f = {}; for (const k in fields) f[k] = toFs(fields[k]);
+  const mask = merge ? "?" + Object.keys(fields).map(k => "updateMask.fieldPaths=" + k).join("&") : "";
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/${path}${mask}`, { method: "PATCH", headers: { Authorization: "Bearer " + at, "Content-Type": "application/json" }, body: JSON.stringify({ fields: f }) });
+  if (!r.ok) console.error("fsSet " + path + " " + r.status);
+}
+// Every quarter hour (07:00-22:45) two teams in turn get their dates/times and missing results checked, from the
+// one read of the results that the reminders already made (each team every 45 minutes; a run stays well under
+// the 50 outside requests a Worker may make). The outcome goes to sys/status (GET /status, shown to admins).
+async function syncAll(env, ms, results, teams) {
+  const n = ilAt(ms), list = ifaTeams(teams).map(t => t[0]), per = 2, slots = Math.ceil(list.length / per);
+  const pick = list.slice((Math.floor(ms / 900000) % slots) * per).slice(0, per), st = { ts: ms };
+  for (const id of pick) {
+    try { const sync = await ifaSync(env, id, teams, results, n.date, true); const rs = await resultSync(env, id, teams, results, sync.games, n.date, true);
+      st["t_" + id] = { ok: true, at: ms, dates: (sync.plan || []).length, results: (rs.plan || []).length };
+    } catch (e) { st["t_" + id] = { ok: false, at: ms, err: String(e.message || e).slice(0, 120) }; console.error("sync " + id + ": " + String(e.message || e)); }
+  }
+  await fsSet(env, "sys/status", st, true);
+}
 async function ifaDue(env, colo) {
   try {
     const n = ilAt(Date.now()), hh = +n.tick.slice(0, 2);
@@ -551,7 +581,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method === "GET") {
       const tq = new URL(req.url).searchParams;
-      if (new URL(req.url).pathname === "/table") ctx.waitUntil(ifaDue(env, (req.cf || {}).colo + " ua=" + (req.headers.get("user-agent") || "").slice(0, 20)));
+      if (new URL(req.url).pathname === "/status") { try { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/sys/status`, await fsAuth()); const j = await r.json(); return json(fsVal({ mapValue: { fields: j.fields || {} } }) || {}); } catch (e) { return json({ error: String(e.message || e) }, 502); } }
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("ifa") || "")) return ifaTable(tq.get("ifa"), /^\d{1,3}$/.test(tq.get("s") || "") ? tq.get("s") : "28", ctx);
       if (new URL(req.url).pathname === "/table" && /^\d{1,6}$/.test(tq.get("vole") || "")) return voleTable(tq.get("vole"), ctx);
       const dry = new URL(req.url).searchParams.get("dry");
@@ -582,9 +612,12 @@ export default {
     const ms = event.scheduledTime || Date.now();
     // the cron may run every minute (for auto-live); reminders still go out once per quarter hour
     try { await autoLive(env, ms, true); } catch (e) { console.error("autolive: " + String(e.message || e)); }
-    if (new Date(ms).getUTCMinutes() % 15) return;
-    const n = ilAt(ms);
+    const mm = new Date(ms).getUTCMinutes();
+    if (mm % 15) return;
+    const n = ilAt(ms), hh = +n.tick.slice(0, 2);
     const pre = await Promise.all([loadSite(), loadResults()]);
+    if (hh >= 7 && hh <= 22) { try { await syncAll(env, ms, pre[1], pre[0]); } catch (e) { console.error("syncAll: " + String(e.message || e)); } }
+    if (n.tick === "03:00") { try { await fsSet(env, "backup/" + n.date, { at: ms, data: JSON.stringify(pre[1]) }); } catch (e) { console.error("backup: " + String(e.message || e)); } }
     const msgs = await reminderMsgs(n.tick, n.date, pre);
     if (msgs.length) console.log("reminder", n.date, n.tick, msgs.length + " msgs");
     if (msgs.length) await sendAll(env, msgs);
