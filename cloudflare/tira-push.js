@@ -159,10 +159,13 @@ function fsVal(v) {
 // updateTime of each results doc as last read; a write that must happen once (it sends a push) is made
 // conditional on it, so two worker copies running at once (different data centers) cannot both send the push.
 const UT = {};
+// reads go with the service account's token: anonymous reads from Cloudflare are rate-limited (429)
+let ENV = null;
+const fsAuth = async () => ENV ? { headers: { Authorization: "Bearer " + await accessToken(ENV, FS_SCOPE) } } : {};
 async function loadResults() {
   const out = {}; let page = "";
   do {
-    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results?pageSize=300${page ? "&pageToken=" + page : ""}`);
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results?pageSize=300${page ? "&pageToken=" + page : ""}`, await fsAuth());
     // a failed read must stop the sync: an empty list would look like "no results yet" and resend everything
     if (!r.ok) throw new Error("firestore list " + r.status);
     const j = await r.json();
@@ -344,7 +347,7 @@ async function ifaSync(env, id, teams, all, today, write) {
 // If an admin or coach starts the live game by hand (live without auto), the worker leaves the game alone.
 const ilOff = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Jerusalem", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - Math.floor(ms / 60000) * 60000; };
 const ilTs = (date, time) => { const u = Date.parse(`${date}T${time}:00Z`); return u - ilOff(u - 2 * 3600e3); };
-async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}`); if (r.status === 404) { delete UT[key]; return {}; } if (!r.ok) throw new Error("firestore get " + r.status); const j = await r.json(); UT[key] = j.updateTime; return fsVal({ mapValue: { fields: j.fields || {} } }) || {}; }
+async function fsGet(key) { const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/results/${encodeURIComponent(key)}`, await fsAuth()); if (r.status === 404) { delete UT[key]; return {}; } if (!r.ok) throw new Error("firestore get " + r.status); const j = await r.json(); UT[key] = j.updateTime; return fsVal({ mapValue: { fields: j.fields || {} } }) || {}; }
 async function autoLive(env, ms, write) {
   const tjs = await fetch("https://raw.githubusercontent.com/dibdrive/tira/main/teams.js", { cf: { cacheTtl: 300 } }).then(r => r.text());
   const T = JSON.parse(tjs.slice(tjs.indexOf("window.TEAMS=") + 13, tjs.lastIndexOf(";")));
@@ -544,6 +547,7 @@ async function ifaDue(env, colo) {
 
 export default {
   async fetch(req, env, ctx) {
+    ENV = env;
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (req.method === "GET") {
       const tq = new URL(req.url).searchParams;
@@ -574,6 +578,7 @@ export default {
     return json({ ok, out }, ok ? 200 : 502);
   },
   async scheduled(event, env, ctx) {
+    ENV = env;
     const ms = event.scheduledTime || Date.now();
     // the cron may run every minute (for auto-live); reminders still go out once per quarter hour
     try { await autoLive(env, ms, true); } catch (e) { console.error("autolive: " + String(e.message || e)); }
